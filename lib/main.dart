@@ -165,6 +165,32 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
   return file;
 }
 
+
+Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,String> settings) async {
+ const width=576.0,pad=28.0;
+ final lines=<String>[
+ (settings['shop']?.trim().isNotEmpty==true?settings['shop']!.trim():'TAILOR MASTER PRO').toUpperCase(),
+ if((settings['address']??'').trim().isNotEmpty)settings['address']!.trim(),
+ if((settings['phone']??'').trim().isNotEmpty)'Phone: '+settings['phone']!.trim(),
+ '================================================','                 PAYMENT RECEIPT','------------------------------------------------',
+ 'RECEIPT NO: PAY-${payment['id']}','DATE: '+dateText(payment['created']),
+ 'RECEIVED FROM: ${payment['payer_name']??'—'}','SOURCE: ${payment['source']??'—'}',
+ 'CUSTOMER ID: ${payment['customer_id']??'Non-customer'}','ORDER ID: ${payment['order_id']??'—'}',
+ 'PURPOSE: ${payment['kind']??'—'}','METHOD: ${payment['method']??'—'}','------------------------------------------------',
+ 'AMOUNT RECEIVED: '+money(payment['amount'] as num),
+ if((payment['details']??'').toString().trim().isNotEmpty)'DETAILS: ${payment['details']}',
+ '------------------------------------------------','          THANK YOU FOR YOUR PAYMENT!'
+ ];
+ final painters=<TextPainter>[];var height=24.0;
+ for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);painters.add(tp);height+=tp.height+12;}
+ final rec=ui.PictureRecorder();final canvas=Canvas(rec);canvas.drawColor(Colors.white,BlendMode.src);var y=18.0;
+ final lp=settings['logo_path']??'';
+ if(lp.isNotEmpty&&File(lp).existsSync()){try{final codec=await ui.instantiateImageCodec(await File(lp).readAsBytes(),targetWidth:150);final frame=await codec.getNextFrame();final im=frame.image;canvas.drawImageRect(im,Rect.fromLTWH(0,0,im.width.toDouble(),im.height.toDouble()),Rect.fromLTWH((width-150)/2,y,150,90),Paint()..filterQuality=FilterQuality.high);y+=100;im.dispose();codec.dispose();}catch(_){}}
+ for(final tp in painters){tp.paint(canvas,Offset(pad,y));y+=tp.height+12;}
+ final pic=rec.endRecording();final img=await pic.toImage(width.toInt(),(height+y).ceil());final bytes=await img.toByteData(format:ui.ImageByteFormat.png);img.dispose();
+ final dir=await getApplicationDocumentsDirectory();final file=File(p.join(dir.path,'Payment_Receipt_${payment['id']}.png'));await file.writeAsBytes(bytes!.buffer.asUint8List(),flush:true);return file;
+}
+
 class TailorApp extends StatelessWidget {
   const TailorApp({super.key});
   @override
@@ -668,29 +694,49 @@ class _AccountsPageState extends State<AccountsPage>{
     OutlinedButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:false))).then((_)=>load()),child:const Text('Record expense')),
   ]));
 }
+
 class MoneyForm extends StatefulWidget{final bool isPayment;const MoneyForm({super.key,required this.isPayment});@override State<MoneyForm> createState()=>_MoneyFormState();}
 class _MoneyFormState extends State<MoneyForm>{
-  final title=TextEditingController(),amount=TextEditingController();
-  String category='Other',method='Cash';
-  @override
-  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
-    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'Amount (' + appCurrency + ')')),
-    DropdownButtonFormField<String>(initialValue:category,items:(widget.isPayment?['Payment','Advance','Final settlement','Other income']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
-    DropdownButtonFormField<String>(initialValue:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>method=v!)),
-    FilledButton(onPressed:()async{
-      final value=double.tryParse(amount.text);
-      if(value==null||value<=0){await notifyUser(c,'Enter a valid amount.');return;}
-      if(widget.isPayment){
-        await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String()});
-      }else{
-        if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}
-        await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String()});
-      }
-      if(mounted)Navigator.pop(c);
-    },child:const Text('Save')),
-  ]));
+ final title=TextEditingController(),amount=TextEditingController(),payer=TextEditingController(),source=TextEditingController(),details=TextEditingController();
+ String category='Other income',method='Cash',payerType='Customer';int? customerId,orderId;
+ List<Map<String,Object?>> customers=[],orders=[];
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{customers=await AppDb.instance.rows('customers');orders=await AppDb.instance.rows('orders');if(mounted)setState((){});}
+ List<Map<String,Object?>> get linkedOrders=>orders.where((o)=>customerId!=null&&o['customer_id']==customerId).toList();
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[
+ if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
+ if(widget.isPayment)...[
+ const Text('Payment received from',style:TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
+ DropdownButtonFormField<String>(value:payerType,decoration:const InputDecoration(labelText:'Payer type'),items:const [DropdownMenuItem(value:'Customer',child:Text('Customer')),DropdownMenuItem(value:'Other',child:Text('Non-customer / other source'))],onChanged:(v)=>setState((){payerType=v??'Customer';customerId=null;orderId=null;payer.clear();})),
+ if(payerType=='Customer')...[
+ DropdownButtonFormField<int>(value:customerId,decoration:const InputDecoration(labelText:'Select customer'),items:customers.map((x)=>DropdownMenuItem(value:x['id'] as int,child:Text('${x['customer_code']??''} · ${x['name']}'))).toList(),onChanged:(v)=>setState((){customerId=v;orderId=null;if(v!=null)payer.text=customers.firstWhere((x)=>x['id']==v)['name'].toString();})),
+ if(customerId!=null)DropdownButtonFormField<int>(value:orderId,decoration:const InputDecoration(labelText:'Payment kis order ki mad mein?'),items:linkedOrders.map((x)=>DropdownMenuItem(value:x['id'] as int,child:Text('${x['number']} · ${x['item']} · Balance ${money(x['balance'] as num)}'))).toList(),onChanged:(v)=>setState(()=>orderId=v)),
+ if(customerId!=null&&linkedOrders.isEmpty)const Padding(padding:EdgeInsets.only(top:8),child:Text('Is customer ka koi order abhi linked nahi hai.')),
+ ]else...[
+ TextField(controller:payer,decoration:const InputDecoration(labelText:'Kis shakhs / idaray ne payment di?')),
+ TextField(controller:source,decoration:const InputDecoration(labelText:'Payment kahan se ayi? (source / source name)')),
+ ],
+ TextField(controller:details,decoration:const InputDecoration(labelText:'Payment kis mad / kis kaam ke liye?')),
+ ],
+ TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'Amount ('+appCurrency+')')),
+ DropdownButtonFormField<String>(value:category,items:(widget.isPayment?['Order payment','Advance','Final settlement','Other income','Loan received','Capital','Other']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
+ DropdownButtonFormField<String>(value:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>method=v!)),
+ FilledButton(onPressed:()async{
+ final value=double.tryParse(amount.text);if(value==null||value<=0){await notifyUser(c,'Enter a valid amount.');return;}
+ if(widget.isPayment){
+ if(payerType=='Customer'&&customerId==null){await notifyUser(c,'Please select the customer.');return;}
+ if(payerType=='Customer'&&linkedOrders.isNotEmpty&&orderId==null){await notifyUser(c,'Select the order this payment belongs to.');return;}
+ if(payerType=='Other'&&(payer.text.trim().isEmpty||source.text.trim().isEmpty)){await notifyUser(c,'Enter payer name and payment source.');return;}
+ final id=await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':orderId,'payer_name':payer.text.trim(),'source':payerType=='Customer'?'Customer':source.text.trim(),'details':details.text.trim()});
+ if(orderId!=null){final rows=await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId]);if(rows.isNotEmpty){final o=rows.first;final adv=(o['advance'] as num).toDouble()+value;final bal=((o['total'] as num).toDouble()-adv).clamp(0,double.infinity).toDouble();await AppDb.instance.db.update('orders',{'advance':adv,'balance':bal},where:'id=?',whereArgs:[orderId]);}}
+ final payment=(await AppDb.instance.db.query('payments',where:'id=?',whereArgs:[id])).first;final receipt=await createPaymentReceiptImage(payment,await readSettings());
+ if(mounted)await showDialog<void>(context:c,builder:(dc)=>AlertDialog(title:const Text('Payment recorded'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Payment receipt with shop logo has been saved on this phone.'),const SizedBox(height:10),ConstrainedBox(constraints:const BoxConstraints(maxHeight:250),child:Image.file(receipt))]),actions:[TextButton(onPressed:()async{await Share.shareXFiles([XFile(receipt.path)],text:'Payment receipt PAY-$id');},child:const Text('Share receipt')),FilledButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done'))]));
+ }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String()});}
+ if(mounted)Navigator.pop(c);
+ },child:const Text('Save')),
+ ]));
 }
+
 
 class ReportsPage extends StatefulWidget{const ReportsPage({super.key});@override State<ReportsPage> createState()=>_ReportsPageState();}
 class _ReportsPageState extends State<ReportsPage>{
