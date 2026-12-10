@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -60,7 +61,7 @@ String dateText(Object? value) {
   return d == null ? value.toString() : DateFormat('dd MMM yyyy').format(d);
 }
 Future<void> notifyUser(BuildContext c, String text) async {
-  await ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(text))).closed;
+  await ScaffoldMessenger.of(c).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, backgroundColor: const Color(0xFF18794E), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), content: Row(children: [const Icon(Icons.check_circle, color: Colors.white), const SizedBox(width: 10), Expanded(child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)))]), duration: const Duration(seconds: 2))).closed;
 }
 Widget empty(String text) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(text)));
 Widget stat(String title, String value, IconData icon, Color color) => Container(
@@ -412,19 +413,25 @@ class CustomerForm extends StatefulWidget {
   @override State<CustomerForm> createState()=>_CustomerFormState();
 }
 class _CustomerFormState extends State<CustomerForm> {
-  final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),notes=TextEditingController();
+  final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),notes=TextEditingController(),customerCode=TextEditingController();
   String gender='Not specified';
   Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Add customer')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    field('Full name',name),field('Mobile number',phone),field('Address',address),
+    field('Full name',name),field('Mobile number',phone),field('Address',address), TextField(controller:customerCode,decoration:const InputDecoration(labelText:'Customer ID (optional)',hintText:'Leave blank to generate automatically',helperText:'Enter your own unique ID or leave blank for automatic ID.')),
     DropdownButtonFormField<String>(initialValue:gender,items:['Not specified','Male','Female','Child'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>gender=v!)),
     field('Notes',notes),
     FilledButton(onPressed:()async{
       if(name.text.trim().isEmpty){await notifyUser(c,'Name is required.');return;}
+      final customCode = customerCode.text.trim();
+      if (customCode.isNotEmpty) {
+        final duplicate = await AppDb.instance.db.query('customers', where:'customer_code=?', whereArgs:[customCode]);
+        if (duplicate.isNotEmpty) { await notifyUser(c,'This Customer ID is already in use.'); return; }
+      }
       final id = await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text});
-      await AppDb.instance.db.update('customers', {'customer_code':'CUS-\${id.toString().padLeft(5,"0")}'}, where:'id=?', whereArgs:[id]);
-      if(mounted)Navigator.pop(c);
+      final finalCode = customCode.isEmpty ? 'CUS-' + id.toString().padLeft(5,'0') : customCode;
+      await AppDb.instance.db.update('customers', {'customer_code':finalCode}, where:'id=?', whereArgs:[id]);
+      if(mounted) { await notifyUser(c,'Customer saved · ID: ' + finalCode); if(mounted) Navigator.pop(c); }
     },child:const Text('Save customer')),
   ]));
 }
