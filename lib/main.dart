@@ -256,14 +256,14 @@ class _DashboardState extends State<Dashboard> {
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2, childAspectRatio: 1.6, crossAxisSpacing: 9, mainAxisSpacing: 9,
           children: [
-            stat('Orders', orders.toString(), Icons.receipt, violet),
-            stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange),
-            stat('Customers', customers.toString(), Icons.people, violet),
-            stat('Low stock', lowStock.toString(), Icons.warning, Colors.red),
-            stat('Payments', 'PKR ' + fmt.format(paid), Icons.payments, Colors.green),
-            stat('Outstanding', 'PKR ' + fmt.format(balance), Icons.account_balance_wallet, Colors.deepOrange),
-            stat('Expenses', 'PKR ' + fmt.format(expenses), Icons.money_off, Colors.blueGrey),
-            stat('Cash movement', 'PKR ' + fmt.format(paid-expenses), Icons.analytics, navy),
+            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Customers', customers.toString(), Icons.people, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomersPage()))),
+            stat('Low stock', lowStock.toString(), Icons.warning, Colors.red, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
+            stat('Payments', money(paid), Icons.payments, Colors.green, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
+            stat('Outstanding', money(balance), Icons.account_balance_wallet, Colors.deepOrange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Expenses', money(expenses), Icons.money_off, Colors.blueGrey, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
+            stat('Cash movement', money(paid-expenses), Icons.analytics, navy, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
           ],
         ),
       ),
@@ -357,7 +357,7 @@ class _OrderFormState extends State<OrderForm> {
         },
       ),
       field('Special instructions',notes),
-      Text('Total PKR ' + fmt.format(total) + ' | Balance PKR ' + fmt.format(total-(double.tryParse(advance.text)??0))),
+      Text('Total ' + money(total) + ' | Balance ' + money(total-(double.tryParse(advance.text)??0))),
       const SizedBox(height:12),
       FilledButton(onPressed:save,child:const Text('Save order')),
     ]),
@@ -585,9 +585,9 @@ class _AccountsPageState extends State<AccountsPage>{
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Payments and expenses')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    stat('Payments received','PKR '+fmt.format(paid),Icons.payments,Colors.green),
-    const SizedBox(height:10),stat('Expenses','PKR '+fmt.format(spent),Icons.money_off,Colors.red),
-    const SizedBox(height:10),stat('Cash movement','PKR '+fmt.format(paid-spent),Icons.analytics,navy),
+    stat('Payments received',money(paid),Icons.payments,Colors.green),
+    const SizedBox(height:10),stat('Expenses',money(spent),Icons.money_off,Colors.red),
+    const SizedBox(height:10),stat('Cash movement',money(paid-spent),Icons.analytics,navy),
     const SizedBox(height:14),
     FilledButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>load()),child:const Text('Record payment')),
     OutlinedButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:false))).then((_)=>load()),child:const Text('Record expense')),
@@ -600,7 +600,7 @@ class _MoneyFormState extends State<MoneyForm>{
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[
     if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
-    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount PKR')),
+    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (' + appCurrency + ')')),
     DropdownButtonFormField<String>(initialValue:category,items:(widget.isPayment?['Payment','Advance','Final settlement','Other income']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
     DropdownButtonFormField<String>(initialValue:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>method=v!)),
     FilledButton(onPressed:()async{
@@ -631,9 +631,9 @@ class _ReportsPageState extends State<ReportsPage>{
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Reports')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    stat('Order value','PKR '+fmt.format(value),Icons.receipt,violet),
+    stat('Order value',money(value),Icons.receipt,violet),
     const SizedBox(height:8),stat('Payments','PKR '+fmt.format(paid),Icons.payments,Colors.green),
-    const SizedBox(height:8),stat('Outstanding','PKR '+fmt.format(balance),Icons.account_balance_wallet,Colors.orange),
+    const SizedBox(height:8),stat('Outstanding',money(balance),Icons.account_balance_wallet,Colors.orange),
     const SizedBox(height:8),stat('Expenses','PKR '+fmt.format(spent),Icons.money_off,Colors.red),
     const SizedBox(height:8),stat('Cash movement','PKR '+fmt.format(paid-spent),Icons.analytics,navy),
     ListTile(title:const Text('All orders'),trailing:Text(count.toString())),
@@ -664,13 +664,9 @@ class BackupPage extends StatelessWidget{
 
 class SettingsPage extends StatefulWidget{const SettingsPage({super.key});@override State<SettingsPage> createState()=>_SettingsPageState();}
 class _SettingsPageState extends State<SettingsPage>{
-  final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),board=TextEditingController();
-  String? logoPath, boardImage;
-  double boardSize = 20;
-  int boardColor = 0xFF1976D2;
-  int boardTextColor = 0xFFFFFFFF;
-  static const textColors = <int>[0xFFFFFFFF,0xFF000000,0xFFFFD54F,0xFFFF5252,0xFF80D8FF,0xFFB9F6CA,0xFFE1BEE7,0xFFFFAB91];
-  static const boardColors = <int>[0xFF1976D2,0xFF1565C0,0xFF00897B,0xFF6A1B9A,0xFFAD1457,0xFF424242,0xFFEF6C00,0xFF2E7D32];
+  final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
+  String? logoPath;
+  String currency='PKR', language='English', theme='Light';
   Future<void> pickLogo() async {
     final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
     if (picked == null) return;
@@ -681,15 +677,6 @@ class _SettingsPageState extends State<SettingsPage>{
     await AppDb.instance.db.insert('settings',{'key':'logo_path','value':target},conflictAlgorithm:ConflictAlgorithm.replace);
     if (mounted) setState(()=>logoPath=target);
   }
-  Future<void> pickBoardImage() async {
-    final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
-    if (picked == null) return;
-    final dir = await getApplicationDocumentsDirectory();
-    final ext = p.extension(picked.path).isEmpty ? '.jpg' : p.extension(picked.path);
-    final target = p.join(dir.path,'home_board_image$ext');
-    await File(picked.path).copy(target);
-    if (mounted) setState(()=>boardImage=target);
-  }
   Future<void> load()async{
     final rows=await AppDb.instance.rows('settings');
     final values={for(final row in rows)row['key']:row['value']};
@@ -697,11 +684,9 @@ class _SettingsPageState extends State<SettingsPage>{
     phone.text=(values['phone']??'').toString();
     address.text=(values['address']??'').toString();
     logoPath=values['logo_path']?.toString();
-    board.text=(values['board_text']??'').toString();
-    boardImage=values['board_image']?.toString();
-    boardSize=double.tryParse((values['board_size']??'20').toString())??20;
-    boardColor=int.tryParse((values['board_color']??'4280151730').toString())??0xFF1976D2;
-    boardTextColor=int.tryParse((values['board_text_color']??'4294967295').toString())??0xFFFFFFFF;
+    currency=(values['currency']??'PKR').toString();
+    language=(values['language']??'English').toString();
+    theme=(values['theme']??'Light').toString();
     if (mounted) setState(() {});
   }
   @override void initState(){super.initState();load();}
@@ -713,28 +698,19 @@ class _SettingsPageState extends State<SettingsPage>{
     TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),
     TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),
     const Divider(height:32),
-    const Text('Home page notice board',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-    const SizedBox(height:6),
-    const Text('Write a shop announcement or add a picture. It will appear on the Home page.'),
-    TextField(controller:board,minLines:2,maxLines:5,decoration:const InputDecoration(labelText:'Board text / announcement',hintText:'Write your message here...')),
-    const SizedBox(height:12),
-    if(boardImage!=null && boardImage!.isNotEmpty && File(boardImage!).existsSync()) ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.file(File(boardImage!),height:150,fit:BoxFit.cover)),
-    Wrap(spacing:8,runSpacing:8,children:[
-      OutlinedButton.icon(onPressed:pickBoardImage,icon:const Icon(Icons.photo_library),label:const Text('Add / change picture')),
-      if(boardImage!=null && boardImage!.isNotEmpty) TextButton.icon(onPressed:()=>setState(()=>boardImage=null),icon:const Icon(Icons.delete_outline),label:const Text('Remove picture')),
-    ]),
+    const Text('App preferences',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
     const SizedBox(height:8),
-    Text('Text size: ' + boardSize.round().toString()),
-    Slider(value:boardSize,min:12,max:36,divisions:12,label:boardSize.round().toString(),onChanged:(v)=>setState(()=>boardSize=v)),
-    const Text('Text color'),
-    Wrap(spacing:10,children:textColors.map((v)=>InkWell(onTap:()=>setState(()=>boardTextColor=v),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(v),shape:BoxShape.circle,border:boardTextColor==v?Border.all(color:Colors.black,width:3):Border.all(color:Colors.grey))))).toList()),
-    const SizedBox(height:10),
-    const Text('Board background color'),
-    Wrap(spacing:10,children:boardColors.map((v)=>InkWell(onTap:()=>setState(()=>boardColor=v),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(v),shape:BoxShape.circle,border:boardColor==v?Border.all(color:Colors.black,width:3):null)))).toList()),
+    DropdownButtonFormField<String>(value:language,decoration:const InputDecoration(labelText:'Language'),items:['English','Urdu','Arabic'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>language=v??'English')),
+    const SizedBox(height:12),
+    DropdownButtonFormField<String>(value:currency,decoration:const InputDecoration(labelText:'Currency'),items:['PKR','USD','EUR','GBP','AED','SAR','INR'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>currency=v??'PKR')),
+    const SizedBox(height:12),
+    DropdownButtonFormField<String>(value:theme,decoration:const InputDecoration(labelText:'Appearance'),items:['Light','Dark'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>theme=v??'Light')),
+    const SizedBox(height:8),
     FilledButton(onPressed:()async{
-      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'board_text':board.text,'board_image':boardImage??'','board_size':boardSize.toString(),'board_color':boardColor.toString(),'board_text_color':boardTextColor.toString()};
+      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency,'language':language,'theme':theme,'board_text':'','board_image':'','board_size':'20','board_color':'4280151730','board_text_color':'4294967295'};
       for(final e in values.entries){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}
-      if(mounted)await notifyUser(c,'Settings saved locally.');
+      appCurrency=currency; appLanguage=language; appThemeMode.value=theme=='Dark'?ThemeMode.dark:ThemeMode.light;
+      if(mounted) { await notifyUser(c,'Settings saved successfully.'); setState((){}); }
     },child:const Text('Save settings')),
   ]));
 }
