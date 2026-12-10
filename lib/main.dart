@@ -621,7 +621,7 @@ class _MoneyFormState extends State<MoneyForm>{
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[
     if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
-    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount (' + appCurrency + ')')),
+    TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:'Amount (' + appCurrency + ')')),
     DropdownButtonFormField<String>(initialValue:category,items:(widget.isPayment?['Payment','Advance','Final settlement','Other income']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
     DropdownButtonFormField<String>(initialValue:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>method=v!)),
     FilledButton(onPressed:()async{
@@ -728,7 +728,7 @@ class _SettingsPageState extends State<SettingsPage>{
     DropdownButtonFormField<String>(value:theme,decoration:const InputDecoration(labelText:'Appearance'),items:['Light','Dark'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>theme=v??'Light')),
     const SizedBox(height:8),
     FilledButton(onPressed:()async{
-      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency,'language':language,'theme':theme,'currency':currency,'language':language,'theme':theme};
+      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency,'language':language,'theme':theme};
       await AppDb.instance.db.delete('settings',where:'key IN (?,?,?,?,?)',whereArgs:['board_text','board_image','board_size','board_color','board_text_color']);
       for(final e in values.entries){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}
       appCurrency=currency; appLanguage=language; appThemeMode.value=theme=='Dark'?ThemeMode.dark:ThemeMode.light;
