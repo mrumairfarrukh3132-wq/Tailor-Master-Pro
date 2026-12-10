@@ -237,6 +237,7 @@ class _MainTabsState extends State<MainTabs>{
   Widget build(BuildContext c)=>Scaffold(
     body:SafeArea(child:pages[index]),
     bottomNavigationBar:NavigationBar(
+      labelBehavior:NavigationDestinationLabelBehavior.alwaysHide,
       selectedIndex:index,
       onDestinationSelected:(v)=>setState(()=>index=v),
       destinations:const [
