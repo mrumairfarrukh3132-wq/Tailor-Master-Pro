@@ -448,7 +448,7 @@ class _OrderFormState extends State<OrderForm> {
   }
   DateTime due=DateTime.now().add(const Duration(days:7));
   double get total=>(double.tryParse(charge.text)??0)*(int.tryParse(qty.text)??1);
-  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
+  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,keyboardType:const {'Quantity','Stitching charge per item','Advance received'}.contains(label)?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('New order')),
@@ -545,8 +545,8 @@ class _CustomerFormState extends State<CustomerForm> {
   Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Add customer')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    field('Full name',name),field('Mobile number',phone),field('Address',address),
-    TextField(controller:customerCode,decoration:const InputDecoration(labelText:'Customer ID (optional)',hintText:'Leave blank to generate automatically',helperText:'Enter your own unique ID or leave blank for automatic ID.')),
+    field('Full name',name),Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Mobile number'))),field('Address',address),
+    TextField(controller:customerCode,keyboardType:TextInputType.text,decoration:const InputDecoration(labelText:'Customer ID (optional)',hintText:'Leave blank to generate automatically',helperText:'Enter your own unique ID or leave blank for automatic ID.')),
     DropdownButtonFormField<String>(initialValue:gender,decoration:const InputDecoration(labelText:'Gender'),items:['Not specified','Male','Female','Child'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>gender=v!)),
     field('Reference (optional)',reference),
     field('Notes',notes),
@@ -758,7 +758,7 @@ class StockForm extends StatefulWidget{const StockForm({super.key});@override St
 class _StockFormState extends State<StockForm>{
   final name=TextEditingController(),qty=TextEditingController(text:'0'),unit=TextEditingController(text:'meters'),min=TextEditingController(text:'0');
   String category='Fabric';
-  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
+  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,keyboardType:const {'Quantity','Low stock level'}.contains(label)?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Add stock')),body:ListView(padding:const EdgeInsets.all(16),children:[
     field('Item name',name),
@@ -1022,8 +1022,8 @@ class _SettingsPageState extends State<SettingsPage>{
     Card(child:ListTile(leading:const Icon(Icons.tune,color:violet),title:const Text('Basic settings'),subtitle:const Text('Measurement fields, garment categories and order statuses'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const BasicSettingsPage())))),
     if (logoPath != null && File(logoPath!).existsSync()) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Image.file(File(logoPath!),height:110,fit:BoxFit.contain)),
     OutlinedButton.icon(onPressed:pickLogo,icon:const Icon(Icons.image),label:const Text('Choose shop logo')),
-    TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')),
-    TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),
+    TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')), 
+    TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')), 
     TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),
     const Divider(height:32),
     const Text('App preferences',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
