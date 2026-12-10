@@ -128,7 +128,7 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     final style = (i == 0 || i == 4 || i >= lines.length - 2)
         ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
         : const TextStyle(fontSize: 22, color: Colors.black, fontFamily: 'monospace');
-    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr)
+    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.ui.TextDirection.ltr)
       ..layout(maxWidth: width - pad * 2);
     painters.add(painter);
     height += painter.height + 12;
@@ -167,7 +167,7 @@ class TailorApp extends StatelessWidget {
         cardTheme: CardThemeData(color: Colors.white, elevation: 1, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
       ),
       darkTheme: ThemeData(useMaterial3:true, brightness:Brightness.dark, colorScheme:ColorScheme.fromSeed(seedColor:violet,brightness:Brightness.dark)),
-      home: Directionality(textDirection:(appLanguage=='Urdu'||appLanguage=='Arabic')?TextDirection.rtl:TextDirection.ltr,child:const MainTabs()),
+      home: Directionality(textDirection:(appLanguage=='Urdu'||appLanguage=='Arabic')?ui.TextDirection.rtl:ui.TextDirection.ltr,child:const MainTabs()),
     ),
   );
 }
