@@ -12,12 +12,21 @@ import 'package:sqflite/sqflite.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppDb.instance.init();
+  final prefs = await AppDb.instance.rows('settings');
+  final settings = {for (final r in prefs) r['key'].toString(): r['value']?.toString() ?? ''};
+  appCurrency = settings['currency'] ?? 'PKR';
+  appLanguage = settings['language'] ?? 'English';
+  appThemeMode.value = settings['theme'] == 'Dark' ? ThemeMode.dark : ThemeMode.light;
   runApp(const TailorApp());
 }
 const navy = Color(0xFF14213D);
 const violet = Color(0xFF7657C8);
 const gold = Color(0xFFD6AE58);
 final fmt = NumberFormat('#,##0.00');
+String appCurrency = 'PKR';
+String appLanguage = 'English';
+final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.light);
+String money(num value) => appCurrency + ' ' + fmt.format(value);
 
 class AppDb {
   AppDb._();
@@ -72,7 +81,7 @@ Future<void> notifyUser(BuildContext c, String text) async {
   await ScaffoldMessenger.of(c).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, backgroundColor: const Color(0xFF18794E), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), content: Row(children: [const Icon(Icons.check_circle, color: Colors.white), const SizedBox(width: 10), Expanded(child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)))]), duration: const Duration(seconds: 2))).closed;
 }
 Widget empty(String text) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(text)));
-Widget stat(String title, String value, IconData icon, Color color) => Container(
+Widget stat(String title, String value, IconData icon, Color color, {VoidCallback? onTap}) => InkWell(onTap:onTap, borderRadius:BorderRadius.circular(16), child: Container(
   padding: const EdgeInsets.all(14),
   decoration: BoxDecoration(color: color.withOpacity(.09), borderRadius: BorderRadius.circular(16)),
   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -80,7 +89,7 @@ Widget stat(String title, String value, IconData icon, Color color) => Container
     Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
     Text(title, style: const TextStyle(fontSize: 12)),
   ]),
-);
+));
 
 Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) async {
   const width = 576.0;
@@ -147,16 +156,19 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
 class TailorApp extends StatelessWidget {
   const TailorApp({super.key});
   @override
-  Widget build(BuildContext c) => MaterialApp(
-    title: 'Tailor Master Pro', debugShowCheckedModeBanner: false,
-    theme: ThemeData(useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: violet, primary: navy, secondary: gold),
-      scaffoldBackgroundColor: const Color(0xFFF5F6FA),
-      appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white),
-      cardTheme: CardThemeData(color: Colors.white, elevation: 1,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+  Widget build(BuildContext c) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appThemeMode,
+    builder: (context, mode, _) => MaterialApp(
+      title: 'Tailor Master Pro', debugShowCheckedModeBanner: false, themeMode: mode,
+      theme: ThemeData(useMaterial3: true, brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(seedColor: violet, primary: navy, secondary: gold),
+        scaffoldBackgroundColor: const Color(0xFFF5F6FA),
+        appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white),
+        cardTheme: CardThemeData(color: Colors.white, elevation: 1, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+      ),
+      darkTheme: ThemeData(useMaterial3:true, brightness:Brightness.dark, colorScheme:ColorScheme.fromSeed(seedColor:violet,brightness:Brightness.dark)),
+      home: Directionality(textDirection:(appLanguage=='Urdu'||appLanguage=='Arabic')?TextDirection.rtl:TextDirection.ltr,child:const MainTabs()),
     ),
-    home: const MainTabs(),
   );
 }
 
@@ -191,10 +203,7 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   int orders = 0, pending = 0, customers = 0, lowStock = 0;
   double paid = 0, expenses = 0, balance = 0;
-  String boardText = '', boardImage = '', shopLogo = '';
-  double boardSize = 20;
-  int boardColor = 0xFF1976D2;
-  int boardTextColor = 0xFFFFFFFF;
+  String shopLogo = '';
   bool loading = true;
   Future<void> load() async {
     final db = AppDb.instance;
@@ -213,11 +222,6 @@ class _DashboardState extends State<Dashboard> {
       lowStock = ss.where((r) => (r['qty'] as num) <= (r['min_qty'] as num)).length;
       paid = p; expenses = e;
       shopLogo = settings['logo_path'] ?? '';
-      boardText = settings['board_text'] ?? '';
-      boardImage = settings['board_image'] ?? '';
-      boardSize = double.tryParse(settings['board_size'] ?? '') ?? 20;
-      boardColor = int.tryParse(settings['board_color'] ?? '') ?? 0xFF1976D2;
-      boardTextColor = int.tryParse(settings['board_text_color'] ?? '') ?? 0xFFFFFFFF;
       balance = os.fold<double>(0, (a,r) => a + (r['balance'] as num).toDouble());
       loading = false;
     });
@@ -227,18 +231,6 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext c) => RefreshIndicator(
     onRefresh: load,
     child: ListView(children: [
-      if (boardText.trim().isNotEmpty || (boardImage.isNotEmpty && File(boardImage).existsSync()))
-        Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Container(
-          width: double.infinity, padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Color(boardColor), borderRadius: BorderRadius.circular(16)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Color(boardTextColor), fontSize: boardSize, fontWeight: FontWeight.w600)),
-            if (boardImage.isNotEmpty && File(boardImage).existsSync()) ...[
-              if (boardText.trim().isNotEmpty) const SizedBox(height: 10),
-              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(boardImage), width: double.infinity, height: 170, fit: BoxFit.cover)),
-            ],
-          ]),
-        )),
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
         child: Row(children: [
