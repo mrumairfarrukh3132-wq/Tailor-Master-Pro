@@ -54,10 +54,10 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 7,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 8,
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT)');
-        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,subtotal REAL,discount REAL,discount_note TEXT,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
         await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
         await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
         await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,garment TEXT NOT NULL,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
@@ -112,6 +112,13 @@ class AppDb {
         if (oldVersion < 6) {
           await d.execute('CREATE TABLE order_statuses(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,position INTEGER DEFAULT 0)');
           for (final name in ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready']) { await d.insert('order_statuses', {'name':name,'position':0}); }
+        }
+        if(oldVersion < 8){
+          final cols=await d.rawQuery('PRAGMA table_info(orders)');
+          if(!cols.any((c)=>c['name']=='subtotal')) await d.execute('ALTER TABLE orders ADD COLUMN subtotal REAL NOT NULL DEFAULT 0');
+          if(!cols.any((c)=>c['name']=='discount')) await d.execute('ALTER TABLE orders ADD COLUMN discount REAL NOT NULL DEFAULT 0');
+          if(!cols.any((c)=>c['name']=='discount_note')) await d.execute("ALTER TABLE orders ADD COLUMN discount_note TEXT NOT NULL DEFAULT ''");
+          await d.execute('UPDATE orders SET subtotal=total WHERE subtotal=0');
         }
         if(oldVersion < 7){
           final fieldColumns=await d.rawQuery('PRAGMA table_info(measurement_fields)');
@@ -482,6 +489,8 @@ class _OrderFormState extends State<OrderForm> {
   final qty=TextEditingController(text:'1');
   final charge=TextEditingController();
   final advance=TextEditingController(text:'0');
+  final discount=TextEditingController(text:'0');
+  final discountNote=TextEditingController();
   final notes=TextEditingController();
   String category='Shalwar Kameez';
   String status='New';
@@ -506,7 +515,9 @@ class _OrderFormState extends State<OrderForm> {
     if(mounted)setState((){});
   }
   DateTime due=DateTime.now().add(const Duration(days:7));
-  double get total=>(double.tryParse(charge.text)??0)*(int.tryParse(qty.text)??1);
+  double get subtotal=>(double.tryParse(charge.text)??0)*(int.tryParse(qty.text)??1);
+  double get discountValue=>double.tryParse(discount.text)??0;
+  double get total=>(subtotal-discountValue).clamp(0,double.infinity).toDouble();
   Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,keyboardType:const {'Quantity','Stitching charge per item','Advance received'}.contains(label)?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(
@@ -520,14 +531,14 @@ class _OrderFormState extends State<OrderForm> {
         items:garmentTypes.map((x)=>DropdownMenuItem<String>(value:x['name'].toString(),child:Text(x['name'].toString()))).toList(),
         onChanged:(v){if(v!=null)setState((){category=v;item.text=v;});},
       ),
-      field('Quantity',qty),field('Stitching charge per item',charge),field('Advance received',advance),
+      field('Quantity',qty),field('Stitching charge per item',charge),field('Discount amount',discount),field('Discount reason (optional)',discountNote),field('Advance received',advance),
       DropdownButtonFormField<String>(initialValue:orderStatuses.contains(status)?status:(orderStatuses.isNotEmpty?orderStatuses.first:'New'),items:orderStatuses.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>status=v??'New')),
       ListTile(title:const Text('Delivery date'),subtitle:Text(DateFormat('dd MMM yyyy').format(due)),trailing:const Icon(Icons.calendar_month),onTap:()async{
         final selected=await showDatePicker(context:c,initialDate:due,firstDate:DateTime.now().subtract(const Duration(days:365)),lastDate:DateTime.now().add(const Duration(days:3650)));
         if(selected!=null)setState(()=>due=selected);
       }),
       field('Special instructions',notes),
-      Text('Total '+money(total)+' | Balance '+money(total-(double.tryParse(advance.text)??0))),
+      Text('Subtotal '+money(subtotal)+' | Discount '+money(discountValue)+' | Total '+money(total)+' | Balance '+money(total-(double.tryParse(advance.text)??0))),
       const SizedBox(height:12),
       FilledButton(onPressed:save,child:const Text('Save order')),
     ]),
@@ -536,10 +547,10 @@ class _OrderFormState extends State<OrderForm> {
     final q=int.tryParse(qty.text)??0;
     final a=double.tryParse(advance.text)??0;
     final amount=total;
-    if(category.trim().isEmpty||q<1||amount<0||a<0||a>amount){await notifyUser(context,'Select garment and check quantity, total and advance.');return;}
+    if(category.trim().isEmpty||q<1||amount<0||discountValue<0||discountValue>subtotal||a<0||a>amount){await notifyUser(context,'Select garment and check quantity, total and advance.');return;}
     final count=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders'))??0;
-    await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text});
-    if(a>0)await AppDb.instance.add('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'payer_name':'Customer order advance','source':'Order'});
+    await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text});
+    if(a>0)await AppDb.instance.add('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':count+1,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
     if(mounted){
       final orderId=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT MAX(id) FROM orders'))??count+1;
       final order=(await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId])).first;
@@ -624,14 +635,66 @@ class _CustomerFormState extends State<CustomerForm> {
   ]));
 }
 
-class CustomerProfile extends StatelessWidget {
-  final Map<String,Object?> customer;
-  const CustomerProfile({super.key,required this.customer});
-  @override
-  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(customer['name'].toString())),body:ListView(children:[
-    ListTile(title:Text('Phone: '+(customer['phone']??'—').toString())),
-    ListTile(title:Text('Address: '+(customer['address']??'—').toString())),
-    const ListTile(title:Text('Measurements'),subtitle:Text('Measurement history is stored in the local database.')),
+class CustomerProfile extends StatefulWidget {
+ final Map<String,Object?> customer;
+ const CustomerProfile({super.key,required this.customer});
+ @override State<CustomerProfile> createState()=>_CustomerProfileState();
+}
+class _CustomerProfileState extends State<CustomerProfile>{
+ List<Map<String,Object?>> orders=[],payments=[];
+ double total=0,paid=0,balance=0,discounts=0;
+ int get cid=>widget.customer['id'] as int;
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{
+  orders=await AppDb.instance.db.query('orders',where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');
+  payments=await AppDb.instance.db.query('payments',where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');
+  total=orders.fold<double>(0,(a,o)=>a+((o['total'] as num?)??0).toDouble());
+  paid=payments.fold<double>(0,(a,p)=>a+((p['amount'] as num?)??0).toDouble());
+  balance=orders.fold<double>(0,(a,o)=>a+((o['balance'] as num?)??0).toDouble());
+  discounts=orders.fold<double>(0,(a,o)=>a+((o['discount'] as num?)??0).toDouble());
+  if(mounted)setState((){});
+ }
+ Future<void> _share()async{
+  final shop=(await readSettings())['shop']??'Tailor Master Pro';
+  final b=StringBuffer('CUSTOMER ACCOUNT STATEMENT\n$shop\n');
+  b.writeln('Customer: ${widget.customer['name']}');
+  b.writeln('ID: ${widget.customer['customer_code']??cid} | Phone: ${widget.customer['phone']??'—'}');
+  b.writeln('TOTAL BILLS: ${money(total)}');
+  b.writeln('DISCOUNT: ${money(discounts)}');
+  b.writeln('PAYMENTS RECEIVED: ${money(paid)}');
+  b.writeln('TOTAL REMAINING: ${money(balance)}');
+  b.writeln('\nORDER-WISE DETAIL');
+  for(final o in orders){
+   b.writeln('\n${o['number']} - ${o['item']}');
+   b.writeln('Bill: ${money(o['total'] as num)} | Paid: ${money((o['total'] as num)-(o['balance'] as num))} | Due: ${money(o['balance'] as num)}');
+   if(((o['discount'] as num?)??0)>0)b.writeln('Discount: ${money(o['discount'] as num)} (${o['discount_note']??''})');
+  }
+  b.writeln('\nPAYMENT HISTORY');
+  for(final p in payments){b.writeln('${dateText(p['created'])}: ${money(p['amount'] as num)} · ${p['method']??'Cash'} · Order ID ${p['order_id']??'Account'}');}
+  await Share.share(b.toString(),subject:'Customer account statement');
+ }
+ @override Widget build(BuildContext c)=>Scaffold(
+  appBar:AppBar(title:Text(widget.customer['name'].toString()),actions:[IconButton(onPressed:_share,icon:const Icon(Icons.share))]),
+  body:ListView(padding:const EdgeInsets.all(14),children:[
+   ListTile(title:Text('Customer ID: ${widget.customer['customer_code']??cid}'),subtitle:Text('Phone: ${widget.customer['phone']??'—'}\nAddress: ${widget.customer['address']??'—'}')),
+   GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.65,children:[
+    stat('Total bills',money(total),Icons.receipt,violet),stat('Received',money(paid),Icons.payments,Colors.green),
+    stat('Discount',money(discounts),Icons.discount,Colors.blue),stat('Remaining',money(balance),Icons.account_balance_wallet,Colors.deepOrange)]),
+   OutlinedButton.icon(onPressed:_share,icon:const Icon(Icons.share),label:const Text('Share complete customer statement')),
+   const Divider(),const Text('Orders and remaining amounts',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+   if(orders.isEmpty)const Text('No orders yet.'),
+   ...orders.map((o)=>Card(child:ExpansionTile(title:Text('${o['number']} · ${o['item']}'),subtitle:Text('Bill ${money(o['total'] as num)} · Due ${money(o['balance'] as num)}'),children:[
+    ListTile(title:const Text('Subtotal'),trailing:Text(money((o['subtotal'] as num?)??(o['total'] as num)))),
+    if(((o['discount'] as num?)??0)>0)ListTile(title:Text('Discount: ${o['discount_note']??''}'),trailing:Text('-${money(o['discount'] as num)}')),
+    ListTile(title:const Text('Final bill'),trailing:Text(money(o['total'] as num))),
+    ListTile(title:const Text('Received'),trailing:Text(money((o['total'] as num)-(o['balance'] as num)))),
+    ListTile(title:const Text('Remaining'),trailing:Text(money(o['balance'] as num))),
+    ListTile(title:Text('Status: ${o['status']} · Due: ${dateText(o['delivery'])}'))
+   ]))),
+   const Divider(),const Text('Payment history',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
+   if(payments.isEmpty)const Text('No payments recorded yet.'),
+   ...payments.map((p)=>ListTile(leading:const Icon(Icons.payments,color:Colors.green),title:Text(money(p['amount'] as num)),subtitle:Text('${dateText(p['created'])} · ${p['method']??'Cash'} · ${p['kind']??'Payment'} · Order ${p['order_id']??'Account'}'))),
+   const ListTile(title:Text('Measurements'),subtitle:Text('Measurement history is stored in the local database.'))
   ]));
 }
 
