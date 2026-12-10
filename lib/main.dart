@@ -42,7 +42,7 @@ class DB {
    await d.insert('settings',{'key':'currency','value':'PKR'});
   });
  }
- Future<List<Map<String,Object?>>> rows(String t,{String? where,List<Object?>? args})=>db.query(t,where:where,whereArgs:args,orderBy:'id DESC');
+ Future<List<Map<String,Object?>>> rows(String t,{String? where,List<Object?>? args})=>db.query(t,where:where,whereArgs:args,orderBy:t=='settings'?null:'id DESC');
  Future<int> add(String t,Map<String,Object?> v)=>db.insert(t,v);
  Future<double> sum(String t,String col)async{final r=await db.rawQuery('SELECT COALESCE(SUM('+col+'),0) n FROM '+t);return (r.first['n'] as num).toDouble();}
 }
