@@ -549,8 +549,8 @@ class _OrderFormState extends State<OrderForm> {
     final amount=total;
     if(category.trim().isEmpty||q<1||amount<0||discountValue<0||discountValue>subtotal||a<0||a>amount){await notifyUser(context,'Select garment and check quantity, total and advance.');return;}
     final count=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders'))??0;
-    await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text});
-    if(a>0)await AppDb.instance.add('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':count+1,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
+    final newOrderId=await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text});
+    if(a>0)await AppDb.instance.add('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':newOrderId,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
     if(mounted){
       final orderId=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT MAX(id) FROM orders'))??count+1;
       final order=(await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId])).first;
@@ -680,6 +680,7 @@ class _CustomerProfileState extends State<CustomerProfile>{
    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.65,children:[
     stat('Total bills',money(total),Icons.receipt,violet),stat('Received',money(paid),Icons.payments,Colors.green),
     stat('Discount',money(discounts),Icons.discount,Colors.blue),stat('Remaining',money(balance),Icons.account_balance_wallet,Colors.deepOrange)]),
+   FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>_load()),icon:const Icon(Icons.add_card),label:const Text('Record payment')),
    OutlinedButton.icon(onPressed:_share,icon:const Icon(Icons.share),label:const Text('Share complete customer statement')),
    const Divider(),const Text('Orders and remaining amounts',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
    if(orders.isEmpty)const Text('No orders yet.'),
