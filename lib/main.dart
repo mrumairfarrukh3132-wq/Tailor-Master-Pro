@@ -48,7 +48,7 @@ class AppDb {
           for (final row in cs) {
             final id = row['id'] as int;
             final code = (row['customer_code'] ?? '').toString();
-            if (code.isEmpty || code.contains('${id.toString()}') || code.contains(r'\${')) {
+            if (code.isEmpty || code.contains(r'${')) {
               await d.update('customers', {'customer_code':'CUS-' + id.toString().padLeft(5,'0')}, where:'id=?', whereArgs:[id]);
             }
           }
