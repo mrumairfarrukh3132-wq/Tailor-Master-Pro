@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -34,13 +35,13 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 3,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 4,
       onCreate: (d, v) async {
-        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT)');
         await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
         await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
         await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
-        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT)');
+        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT)');
         await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT)');
         await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT)');
         await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL)');
@@ -61,6 +62,14 @@ class AppDb {
               await d.update('customers', {'customer_code':'CUS-' + id.toString().padLeft(5,'0')}, where:'id=?', whereArgs:[id]);
             }
           }
+        }
+        if (oldVersion < 4) {
+          await d.execute('ALTER TABLE customers ADD COLUMN reference TEXT');
+          await d.execute('ALTER TABLE payments ADD COLUMN customer_id INTEGER');
+          await d.execute('ALTER TABLE payments ADD COLUMN order_id INTEGER');
+          await d.execute('ALTER TABLE payments ADD COLUMN payer_name TEXT');
+          await d.execute('ALTER TABLE payments ADD COLUMN source TEXT');
+          await d.execute('ALTER TABLE payments ADD COLUMN details TEXT');
         }
       });
   }
@@ -91,6 +100,9 @@ Widget stat(String title, String value, IconData icon, Color color, {VoidCallbac
   ]),
 ));
 
+Future<Map<String,String>> readSettings() async { final rows=await AppDb.instance.rows('settings'); return {for(final r in rows) r['key'].toString():r['value']?.toString()??''}; }
+Future<Map<String,Object?>?> customerForOrder(Map<String,Object?> order) async { final id=order['customer_id']; if(id==null)return null; final rows=await AppDb.instance.db.query('customers',where:'id=?',whereArgs:[id]); return rows.isEmpty?null:rows.first; }
+Future<void> shareOrderReceipt(Map<String,Object?> order) async { final customer=await customerForOrder(order); final settings=await readSettings(); final file=await createReceiptImage(order,customer,settings); await Share.shareXFiles([XFile(file.path)],text:'Receipt '+order['number'].toString()); }
 Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) async {
   const width = 576.0;
   const pad = 28.0;
@@ -196,6 +208,39 @@ class _MainTabsState extends State<MainTabs> {
   );
 }
 
+
+class ClockPanel extends StatefulWidget { const ClockPanel({super.key}); @override State<ClockPanel> createState()=>_ClockPanelState(); }
+class _ClockPanelState extends State<ClockPanel>{
+ String theme='Classic';
+ final themes=<String,Color>{'Classic':navy,'Ocean':const Color(0xFF075985),'Royal':const Color(0xFF5B21B6),'Emerald':const Color(0xFF065F46),'Sunset':const Color(0xFF9A3412)};
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{final x=await AppDb.instance.db.query('settings',where:'key=?',whereArgs:['clock_theme']);if(x.isNotEmpty&&mounted)setState(()=>theme=(x.first['value']??'Classic').toString());}
+ Future<void> _choose(String v)async{setState(()=>theme=v);await AppDb.instance.db.insert('settings',{'key':'clock_theme','value':v},conflictAlgorithm:ConflictAlgorithm.replace);}
+ @override Widget build(BuildContext c)=>StreamBuilder<DateTime>(stream:Stream<DateTime>.periodic(const Duration(seconds:1),(_)=>DateTime.now()),initialData:DateTime.now(),builder:(c,s){
+ final now=s.data??DateTime.now();final col=themes[theme]??navy;
+ return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(gradient:LinearGradient(colors:[col,col.withOpacity(.78)]),borderRadius:BorderRadius.circular(22),boxShadow:[BoxShadow(color:col.withOpacity(.2),blurRadius:12,offset:const Offset(0,5))]),child:Column(children:[
+ Row(children:[const Icon(Icons.schedule,color:Colors.white70),const SizedBox(width:7),const Expanded(child:Text('LIVE CLOCK',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,letterSpacing:1))),DropdownButtonHideUnderline(child:DropdownButton<String>(value:theme,dropdownColor:col,iconEnabledColor:Colors.white,style:const TextStyle(color:Colors.white),items:themes.keys.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)_choose(v);} ))]),
+ const SizedBox(height:12),Row(children:[
+ Expanded(child:Column(children:[const Text('DIGITAL',style:TextStyle(color:Colors.white70,fontSize:10)),const SizedBox(height:5),Text(DateFormat('hh:mm:ss').format(now),style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.bold,fontFeatures:[ui.FontFeature.tabularFigures()])),Text(DateFormat('EEEE, dd MMM yyyy').format(now),style:const TextStyle(color:Colors.white70,fontSize:10))])),
+ Container(width:1,height:82,color:Colors.white24),const SizedBox(width:12),
+ Expanded(child:Column(children:[const Text('ANALOG',style:TextStyle(color:Colors.white70,fontSize:10)),const SizedBox(height:4),SizedBox(width:84,height:84,child:CustomPaint(painter:AnalogClockPainter(now,col)))]))
+ ])]));});
+ }
+}
+class AnalogClockPainter extends CustomPainter{
+ final DateTime time;final Color color;AnalogClockPainter(this.time,this.color);
+ @override void paint(Canvas canvas,Size size){
+ final c=Offset(size.width/2,size.height/2),r=size.width*.46;
+ canvas.drawCircle(c,r,Paint()..color=Colors.white);
+ canvas.drawCircle(c,r,Paint()..color=Colors.white70..style=PaintingStyle.stroke..strokeWidth=2);
+ for(int i=0;i<60;i++){final a=i*math.pi/30;final major=i%5==0;final p1=Offset(c.dx+(r-(major?9:5))*math.cos(a),c.dy+(r-(major?9:5))*math.sin(a));final p2=Offset(c.dx+(r-2)*math.cos(a),c.dy+(r-2)*math.sin(a));canvas.drawLine(p1,p2,Paint()..color=major?color:color.withOpacity(.35)..strokeWidth=major?2:1..strokeCap=StrokeCap.round);}
+ final sec=time.second/60,min=(time.minute+sec)/60,hour=((time.hour%12)+min)/12;
+ void hand(double f,double len,double w,Color col){final a=f*2*math.pi-math.pi/2;canvas.drawLine(c,Offset(c.dx+len*math.cos(a),c.dy+len*math.sin(a)),Paint()..color=col..strokeWidth=w..strokeCap=StrokeCap.round);}
+ hand(hour,r*.48,4,color);hand(min,r*.68,2.8,color);hand(sec,r*.78,1.2,Colors.red);canvas.drawCircle(c,3,Paint()..color=Colors.red);
+ }
+ @override bool shouldRepaint(covariant AnalogClockPainter old)=>old.time.second!=time.second||old.color!=color;
+}
+
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
   @override State<Dashboard> createState() => _DashboardState();
@@ -249,6 +294,8 @@ class _DashboardState extends State<Dashboard> {
             icon: const Icon(Icons.add, size: 18), label: const Text('New order')),
         ]),
       ),
+      const SizedBox(height:12),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:ClockPanel()),
       if (loading) const LinearProgressIndicator()
       else Padding(
         padding: const EdgeInsets.all(14),
@@ -293,13 +340,13 @@ class _OrdersPageState extends State<OrdersPage> {
         subtitle: Text(r['status'].toString() + ' · Due ' + dateText(r['delivery']) +
           '\nBalance ' + money(r['balance'] as num)),
         onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:r))),
-        trailing: PopupMenuButton<String>(
+        trailing: Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Share receipt again',icon:const Icon(Icons.share),onPressed:()=>shareOrderReceipt(r)),PopupMenuButton<String>(
           onSelected: (v) async {
             await AppDb.instance.db.update('orders', {'status':v}, where:'id=?', whereArgs:[r['id']]);
             load();
           },
           itemBuilder: (_) => statuses.map((v) => PopupMenuItem(value:v, child:Text(v))).toList(),
-        ),
+        )]),
       ))).toList(),
     ),
   );
@@ -309,7 +356,7 @@ class OrderDetails extends StatelessWidget {
   final Map<String,Object?> order;
   const OrderDetails({super.key,required this.order});
   @override
-  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Order details')),body:ListView(padding:const EdgeInsets.all(16),children:[
+  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Order details'),actions:[IconButton(icon:const Icon(Icons.share),onPressed:()=>shareOrderReceipt(order))]),body:ListView(padding:const EdgeInsets.all(16),children:[
     Text(order['number'].toString(),style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
     const SizedBox(height:12),
     ListTile(title:const Text('Item'),subtitle:Text(order['item'].toString())),
@@ -466,12 +513,16 @@ class CustomerForm extends StatefulWidget {
   @override State<CustomerForm> createState()=>_CustomerFormState();
 }
 class _CustomerFormState extends State<CustomerForm> {
-  final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),notes=TextEditingController(),customerCode=TextEditingController();
+  final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),notes=TextEditingController(),customerCode=TextEditingController(),reference=TextEditingController();
+  final chest=TextEditingController(),waist=TextEditingController(),hip=TextEditingController(),length=TextEditingController(),shoulder=TextEditingController(),sleeve=TextEditingController();
   String gender='Not specified';
   Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Add customer')),body:ListView(padding:const EdgeInsets.all(16),children:[
     field('Full name',name),field('Mobile number',phone),field('Address',address), TextField(controller:customerCode,decoration:const InputDecoration(labelText:'Customer ID (optional)',hintText:'Leave blank to generate automatically',helperText:'Enter your own unique ID or leave blank for automatic ID.')),
+    field('Reference (optional) · Kis ke reference se aya?',reference),
+    const Divider(height:28),const Text('Customer measurements (optional)',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    const Text('Measurements unit: inches.'),field('Chest',chest),field('Waist',waist),field('Hip',hip),field('Length',length),field('Shoulder',shoulder),field('Sleeve',sleeve),
     DropdownButtonFormField<String>(initialValue:gender,items:['Not specified','Male','Female','Child'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>gender=v!)),
     field('Notes',notes),
     FilledButton(onPressed:()async{
@@ -481,9 +532,11 @@ class _CustomerFormState extends State<CustomerForm> {
         final duplicate = await AppDb.instance.db.query('customers', where:'customer_code=?', whereArgs:[customCode]);
         if (duplicate.isNotEmpty) { await notifyUser(c,'This Customer ID is already in use.'); return; }
       }
-      final id = await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text});
+      final id = await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text,'reference':reference.text.trim()});
       final finalCode = customCode.isEmpty ? 'CUS-' + id.toString().padLeft(5,'0') : customCode;
       await AppDb.instance.db.update('customers', {'customer_code':finalCode}, where:'id=?', whereArgs:[id]);
+      final md={'Chest':chest.text,'Waist':waist.text,'Hip':hip.text,'Length':length.text,'Shoulder':shoulder.text,'Sleeve':sleeve.text};
+      if(md.values.any((v)=>v.trim().isNotEmpty)) await AppDb.instance.add('measurements',{'customer_id':id,'garment':'General measurements','unit':'inches','data':jsonEncode(md),'created':DateTime.now().toIso8601String()});
       if(mounted) { await notifyUser(c,'Customer saved · ID: ' + finalCode); if(mounted) Navigator.pop(c); }
     },child:const Text('Save customer')),
   ]));
@@ -496,6 +549,7 @@ class CustomerProfile extends StatelessWidget {
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(customer['name'].toString())),body:ListView(children:[
     ListTile(title:Text('Phone: '+(customer['phone']??'—').toString())),
     ListTile(title:Text('Address: '+(customer['address']??'—').toString())),
+    ListTile(title:const Text('Reference'),subtitle:Text((customer['reference']??'Not provided').toString())),
     const ListTile(title:Text('Measurements'),subtitle:Text('Measurement history is stored in the local database.')),
   ]));
 }
