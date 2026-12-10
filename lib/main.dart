@@ -159,6 +159,7 @@ class _DashboardState extends State<Dashboard> {
   String boardText = '', boardImage = '';
   double boardSize = 20;
   int boardColor = 0xFF1976D2;
+  int boardTextColor = 0xFFFFFFFF;
   bool loading = true;
   Future<void> load() async {
     final db = AppDb.instance;
@@ -180,6 +181,7 @@ class _DashboardState extends State<Dashboard> {
       boardImage = settings['board_image'] ?? '';
       boardSize = double.tryParse(settings['board_size'] ?? '') ?? 20;
       boardColor = int.tryParse(settings['board_color'] ?? '') ?? 0xFF1976D2;
+      boardTextColor = int.tryParse(settings['board_text_color'] ?? '') ?? 0xFFFFFFFF;
       balance = os.fold<double>(0, (a,r) => a + (r['balance'] as num).toDouble());
       loading = false;
     });
@@ -211,7 +213,7 @@ class _DashboardState extends State<Dashboard> {
           width: double.infinity, padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: Color(boardColor), borderRadius: BorderRadius.circular(16)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Colors.white, fontSize: boardSize, fontWeight: FontWeight.w600)),
+            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Color(boardTextColor), fontSize: boardSize, fontWeight: FontWeight.w600)),
             if (boardImage.isNotEmpty && File(boardImage).existsSync()) ...[
               if (boardText.trim().isNotEmpty) const SizedBox(height: 10),
               ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(boardImage), width: double.infinity, height: 170, fit: BoxFit.cover)),
@@ -627,6 +629,8 @@ class _SettingsPageState extends State<SettingsPage>{
   String? logoPath, boardImage;
   double boardSize = 20;
   int boardColor = 0xFF1976D2;
+  int boardTextColor = 0xFFFFFFFF;
+  static const textColors = <int>[0xFFFFFFFF,0xFF000000,0xFFFFD54F,0xFFFF5252,0xFF80D8FF,0xFFB9F6CA,0xFFE1BEE7,0xFFFFAB91];
   static const boardColors = <int>[0xFF1976D2,0xFF1565C0,0xFF00897B,0xFF6A1B9A,0xFFAD1457,0xFF424242,0xFFEF6C00,0xFF2E7D32];
   Future<void> pickLogo() async {
     final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
@@ -658,6 +662,7 @@ class _SettingsPageState extends State<SettingsPage>{
     boardImage=values['board_image']?.toString();
     boardSize=double.tryParse((values['board_size']??'20').toString())??20;
     boardColor=int.tryParse((values['board_color']??'4280151730').toString())??0xFF1976D2;
+    boardTextColor=int.tryParse((values['board_text_color']??'4294967295').toString())??0xFFFFFFFF;
     if (mounted) setState(() {});
   }
   @override void initState(){super.initState();load();}
@@ -682,10 +687,13 @@ class _SettingsPageState extends State<SettingsPage>{
     const SizedBox(height:8),
     Text('Text size: ' + boardSize.round().toString()),
     Slider(value:boardSize,min:12,max:36,divisions:12,label:boardSize.round().toString(),onChanged:(v)=>setState(()=>boardSize=v)),
+    const Text('Text color'),
+    Wrap(spacing:10,children:textColors.map((v)=>InkWell(onTap:()=>setState(()=>boardTextColor=v),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(v),shape:BoxShape.circle,border:boardTextColor==v?Border.all(color:Colors.black,width:3):Border.all(color:Colors.grey))))).toList()),
+    const SizedBox(height:10),
     const Text('Board background color'),
     Wrap(spacing:10,children:boardColors.map((v)=>InkWell(onTap:()=>setState(()=>boardColor=v),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(v),shape:BoxShape.circle,border:boardColor==v?Border.all(color:Colors.black,width:3):null)))).toList()),
     FilledButton(onPressed:()async{
-      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'board_text':board.text,'board_image':boardImage??'','board_size':boardSize.toString(),'board_color':boardColor.toString()};
+      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'board_text':board.text,'board_image':boardImage??'','board_size':boardSize.toString(),'board_color':boardColor.toString(),'board_text_color':boardTextColor.toString()};
       for(final e in values.entries){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}
       if(mounted)await notifyUser(c,'Settings saved locally.');
     },child:const Text('Save settings')),
