@@ -29,24 +29,46 @@ String appLanguage = 'English';
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.light);
 String money(num value) => appCurrency + ' ' + fmt.format(value);
 
+List<String> defaultMeasurementFields(String garment) {
+  switch(garment.trim().toLowerCase()) {
+    case 'kameez': return ['Galla','Teera','Shana','Seena','Kamar','Hip','Bazoo','Bazu Golai','Cuff','Daman','Kameez Lambai'];
+    case 'shalwar': return ['Kamar','Shalwar Lambai','Aasan','Raan','Pancha','Ghera'];
+    case 'shalwar kameez': return ['Galla','Teera','Shana','Seena','Kamar','Hip','Bazoo','Bazu Golai','Cuff','Daman','Kameez Lambai','Shalwar Lambai','Aasan','Raan','Pancha','Ghera'];
+    case 'kurta': return ['Galla','Teera','Shana','Seena','Kamar','Hip','Bazoo','Bazu Golai','Cuff','Daman','Kurta Lambai','Chaak'];
+    case 'pajama': return ['Kamar','Hip','Pajama Lambai','Raan','Mori','Pancha'];
+    case 'waistcoat': return ['Galla','Shoulder','Chest','Kamar','Hip','Armhole','Waistcoat Lambai'];
+    case 'coat': return ['Galla','Shoulder','Chest','Waist','Hip','Sleeve Length','Bicep','Armhole','Coat Length','Back Length'];
+    case 'trouser': return ['Waist','Hip','Thigh','Knee','Bottom','Trouser Length','Crotch'];
+    case 'sherwani': return ['Galla','Shoulder','Chest','Kamar','Hip','Bazoo','Cuff','Armhole','Sherwani Lambai'];
+    case 'blouse': return ['Blouse Length','Shoulder','Chest','Bust','Under Bust','Waist','Armhole','Sleeve Length','Sleeve Round','Neck Front','Neck Back'];
+    case 'dress': return ['Shoulder','Chest','Bust','Waist','Hip','Sleeve Length','Armhole','Dress Length','Neck'];
+    case 'uniform': return ['Galla','Shoulder','Chest','Waist','Hip','Bazoo','Sleeve Length','Shalwar Lambai','Pancha','Kameez Lambai'];
+    case 'alteration': return ['Required Length','Chest Adjustment','Waist Adjustment','Sleeve Adjustment','Other Adjustment'];
+    default: return ['Length','Chest','Waist','Hip','Shoulder','Sleeve','Other'];
+  }
+}
+
 class AppDb {
   AppDb._();
   static final instance = AppDb._();
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 6,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 7,
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT)');
         await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
         await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
         await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
-        await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
+        await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,garment TEXT NOT NULL,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
         await d.execute('CREATE TABLE garment_types(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE)');
         await d.execute('CREATE TABLE order_statuses(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,position INTEGER DEFAULT 0)');
         for (final name in ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready']) { await d.insert('order_statuses', {'name':name,'position':0}); }
-        for (final name in ['Galla','Seena','Kamar','Hip','Lambai','Shana','Bazoo','Teera','Cuff','Daman','Ghera','Patti']) { await d.insert('measurement_fields', {'name':name,'position':0}); }
-        for (final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']) { await d.insert('garment_types', {'name':name}); }
+        for (final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']) {
+          await d.insert('garment_types', {'name':name});
+          final fs=defaultMeasurementFields(name);
+          for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':name,'name':fs[i],'position':i});}
+        }
         await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT)');
         await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT)');
         await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT)');
@@ -78,16 +100,29 @@ class AppDb {
           await d.execute('ALTER TABLE payments ADD COLUMN details TEXT');
         }
         if (oldVersion < 5) {
-          await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
+          await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,garment TEXT NOT NULL,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
           await d.execute('CREATE TABLE garment_types(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE)');
-          for (final name in ['Galla','Seena','Kamar','Hip','Lambai','Shana','Bazoo','Teera','Cuff','Daman','Ghera','Patti']) { await d.insert('measurement_fields', {'name':name,'position':0}); }
-          for (final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']) { await d.insert('garment_types', {'name':name}); }
+          for (final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']) {
+          await d.insert('garment_types', {'name':name});
+          final fs=defaultMeasurementFields(name);
+          for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':name,'name':fs[i],'position':i});}
+        }
         }
 
         if (oldVersion < 6) {
           await d.execute('CREATE TABLE order_statuses(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE,position INTEGER DEFAULT 0)');
           for (final name in ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready']) { await d.insert('order_statuses', {'name':name,'position':0}); }
-        }      });
+        }
+        if(oldVersion < 7){
+          await d.execute("ALTER TABLE measurement_fields ADD COLUMN garment TEXT NOT NULL DEFAULT 'Shalwar Kameez'");
+          final types=await d.query('garment_types',orderBy:'name COLLATE NOCASE');
+          for(final row in types){
+            final g=row['name'].toString();
+            final existing=await d.query('measurement_fields',where:'garment=?',whereArgs:[g]);
+            if(existing.isEmpty){final fs=defaultMeasurementFields(g);for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':g,'name':fs[i],'position':i});}}
+          }
+        }
+      });
   }
   Future<List<Map<String,Object?>>> rows(String table) =>
       db.query(table, orderBy: table == 'settings' ? null : 'id DESC');
@@ -594,19 +629,20 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
   @override void dispose(){for(final c in values.values){c.dispose();}garment.dispose();notes.dispose();super.dispose();}
   Future<void> _load()async{
     customers=await AppDb.instance.rows('customers');
-    fields=await AppDb.instance.db.query('measurement_fields',orderBy:'position ASC,id ASC');
     garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
     if(garmentTypes.isEmpty){
-      for(final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']){
-        await AppDb.instance.add('garment_types',{'name':name});
-      }
+      for(final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']){await AppDb.instance.add('garment_types',{'name':name});}
       garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
     }
-    if(fields.isEmpty){
-      for(final name in ['Galla','Seena','Kamar','Hip','Lambai','Shana','Bazoo','Teera','Cuff','Daman','Ghera','Patti']){await AppDb.instance.add('measurement_fields',{'name':name,'position':0});}
-      fields=await AppDb.instance.db.query('measurement_fields',orderBy:'position ASC,id ASC');
+    if(garment.text.trim().isEmpty && garmentTypes.isNotEmpty) garment.text='Shalwar Kameez';
+    final selected=garment.text.trim();
+    fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[selected],orderBy:'position ASC,id ASC');
+    if(fields.isEmpty && selected.isNotEmpty){
+      final fs=defaultMeasurementFields(selected);
+      for(var i=0;i<fs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':selected,'name':fs[i],'position':i});}
+      fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[selected],orderBy:'position ASC,id ASC');
     }
-    for(final f in fields){final id=f['id'] as int;values.putIfAbsent(id,()=>TextEditingController());}
+    for(final field in fields){final id=field['id'] as int;values.putIfAbsent(id,()=>TextEditingController());}
     await _loadHistory();
     if(mounted)setState((){});
   }
@@ -638,7 +674,7 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
     if(data.values.every((v)=>v.isEmpty)){await notifyUser(context,'Enter at least one measurement or note.');return;}
     await AppDb.instance.add('measurements',{'customer_id':customerId,'garment':garment.text.trim(),'unit':unit,'data':jsonEncode(data),'created':DateTime.now().toIso8601String()});
     for(final controller in values.values){controller.clear();}
-    notes.clear();garment.clear();
+    notes.clear();for(final controller in values.values){controller.clear();}
     await _loadHistory();
     if(mounted){setState((){});await notifyUser(context,'Customer measurements saved.');}
   }
@@ -655,7 +691,14 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
         value:garmentTypes.any((x)=>x['name']==garment.text)?garment.text:null,
         decoration:const InputDecoration(labelText:'Garment / suit name'),
         items:garmentTypes.map((x)=>DropdownMenuItem<String>(value:x['name'].toString(),child:Text(x['name'].toString()))).toList(),
-        onChanged:(v){if(v!=null)setState(()=>garment.text=v);},
+        onChanged:(v)async{if(v!=null){
+           for(final controller in values.values){controller.dispose();}
+           values.clear();garment.text=v;
+           fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[v],orderBy:'position ASC,id ASC');
+           if(fields.isEmpty){final fs=defaultMeasurementFields(v);for(var i=0;i<fs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':v,'name':fs[i],'position':i});}fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[v],orderBy:'position ASC,id ASC');}
+           for(final field in fields){values[field['id'] as int]=TextEditingController();}
+           if(mounted)setState((){});
+         }},
       ),
       const SizedBox(height:8),
       DropdownButtonFormField<String>(value:unit,decoration:const InputDecoration(labelText:'Measurement unit'),items:const [DropdownMenuItem(value:'Inches',child:Text('Inches')),DropdownMenuItem(value:'Centimeters',child:Text('Centimeters'))],onChanged:(v)=>setState(()=>unit=v??'Inches')),
@@ -681,19 +724,27 @@ class MeasurementFieldsPage extends StatefulWidget {
 }
 class _MeasurementFieldsPageState extends State<MeasurementFieldsPage>{
   List<Map<String,Object?>> rows=[];
+  List<Map<String,Object?>> types=[];
+  String selected='';
   final name=TextEditingController();
-  Future<void> _load()async{rows=await AppDb.instance.db.query('measurement_fields',orderBy:'position ASC,id ASC');if(mounted)setState((){});}
+  Future<void> _load()async{
+    types=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
+    if(types.isNotEmpty&&!types.any((r)=>r['name']==selected))selected=types.first['name'].toString();
+    rows=selected.isEmpty?[]:await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[selected],orderBy:'position ASC,id ASC');
+    if(mounted)setState((){});
+  }
   @override void initState(){super.initState();_load();}
   @override void dispose(){name.dispose();super.dispose();}
   Future<void> _add()async{
     final v=name.text.trim();if(v.isEmpty)return;
-    if(rows.any((r)=>r['name'].toString().toLowerCase()==v.toLowerCase())){await notifyUser(context,'This measurement field already exists.');return;}
-    await AppDb.instance.add('measurement_fields',{'name':v,'position':rows.length});name.clear();await _load();
+    if(rows.any((r)=>r['name'].toString().toLowerCase()==v.toLowerCase())){await notifyUser(context,'This measurement field already exists for this garment.');return;}
+     await AppDb.instance.add('measurement_fields',{'garment':selected,'name':v,'position':rows.length});name.clear();await _load();
   }
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Manage measurement fields')),body:ListView(padding:const EdgeInsets.all(14),children:[
-    const Text('Add, rename or remove the measurement names used on the measurement form.'),
-    TextField(controller:name,decoration:InputDecoration(labelText:'New measurement field',suffixIcon:IconButton(onPressed:_add,icon:const Icon(Icons.add_circle)))),
+    const Text('Choose a garment category to manage its own measurement fields.'),
+     DropdownButtonFormField<String>(value:types.any((r)=>r['name']==selected)?selected:null,decoration:const InputDecoration(labelText:'Garment category'),items:types.map((r)=>DropdownMenuItem<String>(value:r['name'].toString(),child:Text(r['name'].toString()))).toList(),onChanged:(v){if(v!=null){selected=v;_load();}}),
+     TextField(controller:name,decoration:InputDecoration(labelText:'New field for $selected',suffixIcon:IconButton(onPressed:selected.isEmpty?null:_add,icon:const Icon(Icons.add_circle)))),
     const SizedBox(height:10),
     ...rows.map((r)=>Card(child:ListTile(title:Text(r['name'].toString()),trailing:PopupMenuButton<String>(onSelected:(v)async{
       if(v=='delete'){await AppDb.instance.db.delete('measurement_fields',where:'id=?',whereArgs:[r['id']]);await _load();}
@@ -724,7 +775,7 @@ class _GarmentTypesPageState extends State<GarmentTypesPage>{
   }
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Garment categories')),body:ListView(padding:const EdgeInsets.all(14),children:[
-    const Text('These options appear in the New Order garment selector.'),
+    const Text('Each garment category has its own measurement fields in Customer Measurements.'),
     TextField(controller:name,decoration:InputDecoration(labelText:'Add garment / category',hintText:'e.g. Sherwani, Waistcoat',suffixIcon:IconButton(onPressed:_add,icon:const Icon(Icons.add_circle)))),
     const SizedBox(height:10),
     ...rows.map((r)=>Card(child:ListTile(title:Text(r['name'].toString()),trailing:IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()async{await AppDb.instance.db.delete('garment_types',where:'id=?',whereArgs:[r['id']]);await _load();}))))
