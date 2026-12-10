@@ -256,8 +256,8 @@ class _DashboardState extends State<Dashboard> {
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2, childAspectRatio: 1.6, crossAxisSpacing: 9, mainAxisSpacing: 9,
           children: [
-            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage(pendingOnly:true)))),
-            stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage(pendingOnly:true)))),
             stat('Customers', customers.toString(), Icons.people, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomersPage()))),
             stat('Low stock', lowStock.toString(), Icons.warning, Colors.red, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
             stat('Payments', money(paid), Icons.payments, Colors.green, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
@@ -291,7 +291,7 @@ class _OrdersPageState extends State<OrdersPage> {
       children: (widget.pendingOnly ? data.where((r)=>!['Delivered','Cancelled'].contains(r['status'])).toList() : data).map((r) => Card(child: ListTile(
         title: Text(r['number'].toString() + ' · ' + r['item'].toString()),
         subtitle: Text(r['status'].toString() + ' · Due ' + dateText(r['delivery']) +
-          '\nBalance PKR ' + fmt.format(r['balance'])),
+          '\nBalance ' + money(r['balance'] as num)),
         onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:r))),
         trailing: PopupMenuButton<String>(
           onSelected: (v) async {
