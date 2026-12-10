@@ -2,118 +2,639 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart' as path;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:sqflite/sqflite.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await DB.instance.init();
+  await ShopDb.instance.open();
   runApp(const TailorApp());
 }
-const navy=Color(0xFF14213D), purple=Color(0xFF7657C8), gold=Color(0xFFD6AE58);
-final money=NumberFormat('#,##0.00');
-String today()=>DateFormat('yyyy-MM-dd').format(DateTime.now());
-String dateLabel(Object? x)=>x==null?'—':DateFormat('dd MMM yyyy').format(DateTime.tryParse(x.toString())??DateTime.now());
-Future<void> toast(BuildContext c,String s) async { await ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(s))).closed; }
-Widget blank(String s)=>Center(child:Padding(padding:const EdgeInsets.all(28),child:Text(s,textAlign:TextAlign.center,style:const TextStyle(color:Colors.grey))));
-Widget heading(String s)=>Padding(padding:const EdgeInsets.fromLTRB(16,18,16,8),child:Text(s,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)));
-Widget metric(String s,String v,IconData i,{Color color=purple})=>Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:color.withOpacity(.09),borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(i,color:color),const SizedBox(height:8),Text(v,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),Text(s,style:const TextStyle(fontSize:12))]));
 
-class DB {
- DB._(); static final instance=DB._(); late Database db;
- Future<void> init() async {
-  final dir=await getDatabasesPath();
-  db=await openDatabase(path.join(dir,'tailor_master_pro.db'),version:1,onCreate:(d,v)async{
-   final sql=[
-    'CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT,whatsapp TEXT,address TEXT,gender TEXT,category TEXT,notes TEXT,created TEXT)',
-    'CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,values_json TEXT,notes TEXT,created TEXT)',
-    'CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT UNIQUE,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,design TEXT,fabric TEXT,discount_reason TEXT,instructions TEXT,ordered TEXT,delivery TEXT)',
-    'CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,color TEXT,qty REAL,unit TEXT,buy REAL,min_qty REAL)',
-    'CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,notes TEXT,created TEXT)',
-    'CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,method TEXT,notes TEXT,created TEXT)',
-    'CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,front TEXT,back TEXT,neck TEXT,sleeves TEXT,cutting TEXT,stitching TEXT,fabric TEXT,notes TEXT)',
-    'CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,phone TEXT,pay_type TEXT,rate REAL)',
-    'CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)'
-   ];
-   for(final s in sql){await d.execute(s);}
-   await d.insert('settings',{'key':'shop','value':'Tailor Master Pro'});
-   await d.insert('settings',{'key':'currency','value':'PKR'});
-  });
- }
- Future<List<Map<String,Object?>>> rows(String t,{String? where,List<Object?>? args})=>db.query(t,where:where,whereArgs:args,orderBy:t=='settings'?null:'id DESC');
- Future<int> add(String t,Map<String,Object?> v)=>db.insert(t,v);
- Future<double> sum(String t,String col)async{final r=await db.rawQuery('SELECT COALESCE(SUM('+col+'),0) n FROM '+t);return (r.first['n'] as num).toDouble();}
+const navy = Color(0xFF14213D);
+const purple = Color(0xFF7657C8);
+const gold = Color(0xFFD6AE58);
+final fmt = NumberFormat('#,##0.00');
+
+class ShopDb {
+  ShopDb._();
+  static final instance = ShopDb._();
+  late Database db;
+
+  Future<void> open() async {
+    final root = await getDatabasesPath();
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 1,
+      onCreate: (d, v) async {
+        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT,whatsapp TEXT,address TEXT,gender TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
+        await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
+        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT)');
+        await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT)');
+        await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT)');
+        await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL)');
+        await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)');
+        await d.insert('settings', {'key':'shop','value':'Tailor Master Pro'});
+      });
+  }
+
+  Future<List<Map<String,Object?>>> list(String table) =>
+      db.query(table, orderBy: table == 'settings' ? null : 'id DESC');
+
+  Future<int> add(String table, Map<String,Object?> values) =>
+      db.insert(table, values);
+
+  Future<double> sum(String table) async {
+    final r = await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS n FROM ' + table);
+    return (r.first['n'] as num).toDouble();
+  }
 }
 
-class TailorApp extends StatelessWidget{const TailorApp({super.key});@override Widget build(BuildContext c)=>MaterialApp(title:'Tailor Master Pro',debugShowCheckedModeBanner:false,theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:purple,primary:navy,secondary:gold),scaffoldBackgroundColor:const Color(0xFFF5F6FA),appBarTheme:const AppBarTheme(backgroundColor:navy,foregroundColor:Colors.white),cardTheme:CardThemeData(color:Colors.white,elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16)))),home:const Shell());}
-class Shell extends StatefulWidget{const Shell({super.key});@override State<Shell> createState()=>_ShellState();}
-class _ShellState extends State<Shell>{int tab=0;final pages=const [HomePage(),OrdersPage(),CustomersPage(),StockPage(),MorePage()];@override Widget build(BuildContext c)=>Scaffold(body:SafeArea(child:pages[tab]),bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const [NavigationDestination(icon:Icon(Icons.dashboard),label:'Home'),NavigationDestination(icon:Icon(Icons.receipt_long),label:'Orders'),NavigationDestination(icon:Icon(Icons.people),label:'Customers'),NavigationDestination(icon:Icon(Icons.inventory_2),label:'Stock'),NavigationDestination(icon:Icon(Icons.grid_view),label:'More') ]));}
+String today() => DateFormat('yyyy-MM-dd').format(DateTime.now());
+String dateText(Object? v) {
+  if (v == null) return '—';
+  final d = DateTime.tryParse(v.toString());
+  return d == null ? v.toString() : DateFormat('dd MMM yyyy').format(d);
+}
+Future<void> message(BuildContext c, String s) async {
+  await ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(s))).closed;
+}
+Widget empty(String s) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(s)));
+Widget stat(String title, String value, IconData icon, Color color) => Container(
+  padding: const EdgeInsets.all(14),
+  decoration: BoxDecoration(color: color.withOpacity(.09), borderRadius: BorderRadius.circular(16)),
+  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Icon(icon, color: color), const SizedBox(height: 8),
+    Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+    Text(title, style: const TextStyle(fontSize: 12)),
+  ]),
+);
 
-class HomePage extends StatefulWidget{const HomePage({super.key});@override State<HomePage> createState()=>_HomePageState();}
-class _HomePageState extends State<HomePage>{int todayOrders=0,pending=0,customers=0,low=0;double paid=0,spent=0,balance=0;bool loading=true;
- Future<void> load()async{final d=DB.instance;final o=await d.rows('orders'),c=await d.rows('customers'),s=await d.rows('stock');final p=await d.sum('payments','amount'),e=await d.sum('expenses','amount');if(!mounted)return;setState((){todayOrders=o.where((x)=>x['ordered'].toString().startsWith(today())).length;pending=o.where((x)=>!['Delivered','Cancelled'].contains(x['status'])).length;customers=c.length;low=s.where((x)=>(x['qty'] as num)<=(x['min_qty'] as num)).length;paid=p;spent=e;balance=o.fold<double>(0,(a,x)=>a+(x['balance'] as num).toDouble());loading=false;});}
- @override void initState(){super.initState();load();}
- @override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(children:[
-  Container(padding:const EdgeInsets.all(22),decoration:const BoxDecoration(color:navy,borderRadius:BorderRadius.vertical(bottom:Radius.circular(24))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('TAILOR MASTER PRO',style:TextStyle(color:gold,fontWeight:FontWeight.bold,letterSpacing:1.2)),const SizedBox(height:10),const Text('Your tailoring shop.\nOne smart workspace.',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.bold)),const SizedBox(height:8),Text(DateFormat('EEEE, dd MMM yyyy').format(DateTime.now()),style:const TextStyle(color:Colors.white70)),const SizedBox(height:16),Row(children:[Expanded(child:FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrderForm())).then((_){load();}),icon:const Icon(Icons.add),label:const Text('New order'))),const SizedBox(width:8),Expanded(child:OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:Colors.white),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomerForm())).then((_){load();}),icon:const Icon(Icons.person_add),label:const Text('Customer')))])])),
-  if(loading)const LinearProgressIndicator() else Padding(padding:const EdgeInsets.all(14),child:Column(children:[
-   GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,mainAxisSpacing:9,crossAxisSpacing:9,childAspectRatio:1.65,children:[metric("Today's orders",todayOrders.toString(),Icons.today),metric('Pending orders',pending.toString(),Icons.pending_actions,color:Colors.orange),metric('Customers',customers.toString(),Icons.people),metric('Low stock',low.toString(),Icons.warning,color:Colors.red),metric('Payments received','PKR '+money.format(paid),Icons.payments,color:Colors.green),metric('Outstanding','PKR '+money.format(balance),Icons.account_balance_wallet,color:Colors.deepOrange),metric('Expenses','PKR '+money.format(spent),Icons.money_off,color:Colors.blueGrey),metric('Cash movement','PKR '+money.format(paid-spent),Icons.analytics,color:navy)]),
-   heading('Business tools'),ListTile(leading:const Icon(Icons.design_services,color:purple),title:const Text('Design recipes'),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DesignsPage()))),ListTile(leading:const Icon(Icons.account_balance,color:purple),title:const Text('Payments & expenses'),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage())))
-  ]))
- ]));}
-
-class OrdersPage extends StatefulWidget{const OrdersPage({super.key});@override State<OrdersPage> createState()=>_OrdersPageState();}
-class _OrdersPageState extends State<OrdersPage>{List<Map<String,Object?>> data=[];String filter='All';final states=['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready','Delivered','Cancelled'];Future<void> load()async{data=await DB.instance.rows('orders');if(mounted)setState((){});}@override void initState(){super.initState();load();}
- @override Widget build(BuildContext c){final list=data.where((x)=>filter=='All'||x['status']==filter).toList();return Scaffold(appBar:AppBar(title:const Text('Orders'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),floatingActionButton:FloatingActionButton.extended(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrderForm())).then((_){load();}),icon:const Icon(Icons.add),label:const Text('New order')),body:Column(children:[SizedBox(height:50,child:ListView(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:10),children:['All',...states].map((s)=>Padding(padding:const EdgeInsets.only(right:6),child:ChoiceChip(label:Text(s),selected:filter==s,onSelected:(_)=>setState(()=>filter=s))).toList())),Expanded(child:list.isEmpty?blank('No orders found.'):ListView(children:list.map((x)=>Card(child:ListTile(title:Text(x['number'].toString()+' · '+x['item'].toString()),subtitle:Text(x['status'].toString()+' · Due '+dateLabel(x['delivery'])+'\nBalance PKR '+money.format(x['balance'])),trailing:PopupMenuButton<String>(onSelected:(v)async{await DB.instance.db.update('orders',{'status':v},where:'id=?',whereArgs:[x['id']]);load();},itemBuilder:(_)=>states.map((s)=>PopupMenuItem(value:s,child:Text(s))).toList())))).toList()))]));}
+class TailorApp extends StatelessWidget {
+  const TailorApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Tailor Master Pro',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(seedColor: purple, primary: navy, secondary: gold),
+      scaffoldBackgroundColor: const Color(0xFFF5F6FA),
+      appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white),
+      cardTheme: CardThemeData(color: Colors.white, elevation: 1,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+    ),
+    home: const MainTabs(),
+  );
 }
 
-class OrderForm extends StatefulWidget{const OrderForm({super.key});@override State<OrderForm> createState()=>_OrderFormState();}
-class _OrderFormState extends State<OrderForm>{final item=TextEditingController(),qty=TextEditingController(text:'1'),charge=TextEditingController(),extra=TextEditingController(text:'0'),discount=TextEditingController(text:'0'),advance=TextEditingController(text:'0'),design=TextEditingController(),fabric=TextEditingController(),reason=TextEditingController(),notes=TextEditingController();List<Map<String,Object?>> customers=[];int? customer;String category='Men',status='New';DateTime due=DateTime.now().add(const Duration(days:7));double get total=>(double.tryParse(charge.text)??0)*(int.tryParse(qty.text)??1)+(double.tryParse(extra.text)??0)-(double.tryParse(discount.text)??0);
- @override void initState(){super.initState();DB.instance.rows('customers').then((v)=>setState(()=>customers=v));}
- Widget f(String s,TextEditingController t)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:t,decoration:InputDecoration(labelText:s)));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('New order')),body:ListView(padding:const EdgeInsets.all(16),children:[
- DropdownButtonFormField<int?>(value:customer,decoration:const InputDecoration(labelText:'Customer'),items:[const DropdownMenuItem(value:null,child:Text('Walk-in / not selected')),...customers.map((x)=>DropdownMenuItem(value:x['id'] as int,child:Text(x['name'].toString())))],onChanged:(v)=>setState(()=>customer=v)),
- f('Garment / item',item),DropdownButtonFormField(value:category,decoration:const InputDecoration(labelText:'Category'),items:['Men','Women','Children','Bridal','Alteration','Uniform','Other'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>category=v!)),
- f('Quantity',qty),f('Stitching charge per item',charge),f('Additional charges',extra),f('Discount',discount),f('Discount reason',reason),f('Advance received',advance),f('Design reference',design),f('Fabric details',fabric),
- DropdownButtonFormField(value:status,decoration:const InputDecoration(labelText:'Status'),items:['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>status=v!)),
- ListTile(title:const Text('Delivery date'),subtitle:Text(DateFormat('dd MMM yyyy').format(due)),trailing:const Icon(Icons.calendar_month),onTap:()async{final d=await showDatePicker(context:c,initialDate:due,firstDate:DateTime.now().subtract(const Duration(days:365)),lastDate:DateTime.now().add(const Duration(days:3650)));if(d!=null)setState(()=>due=d);}),
- f('Instructions',notes),Padding(padding:const EdgeInsets.all(12),child:Text('Total PKR '+money.format(total)+'   Balance PKR '+money.format(total-(double.tryParse(advance.text)??0)),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18,color:purple))),
- FilledButton(onPressed:save,child:const Text('Save order'))]));
- Future<void> save()async{if(item.text.trim().isEmpty){await toast(context,'Garment name is required');return;}final q=int.tryParse(qty.text)??0,a=double.tryParse(advance.text)??0,t=total;if(q<1||t<0||a<0||a>t){await toast(context,'Check quantity, total and advance');return;}final db=DB.instance.db;final n=(Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM orders'))??0)+1;await db.transaction((tx)async{await tx.insert('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+n.toString().padLeft(5,'0'),'customer_id':customer??0,'item':item.text,'category':category,'qty':q,'total':t,'advance':a,'balance':t-a,'status':status,'design':design.text,'fabric':fabric.text,'discount_reason':reason.text,'instructions':notes.text,'ordered':DateTime.now().toIso8601String(),'delivery':DateFormat('yyyy-MM-dd').format(due)});if(a>0)await tx.insert('payments',{'amount':a,'method':'Cash','kind':'Advance','notes':'Order advance','created':DateTime.now().toIso8601String()});});if(mounted)Navigator.pop(context);}
+class MainTabs extends StatefulWidget {
+  const MainTabs({super.key});
+  @override
+  State<MainTabs> createState() => _MainTabsState();
+}
+class _MainTabsState extends State<MainTabs> {
+  int index = 0;
+  final pages = const [Dashboard(), OrderList(), CustomerList(), StockList(), MoreMenu()];
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(child: pages[index]),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: index,
+      onDestinationSelected: (v) => setState(() => index = v),
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.dashboard), label: 'Home'),
+        NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Orders'),
+        NavigationDestination(icon: Icon(Icons.people), label: 'Customers'),
+        NavigationDestination(icon: Icon(Icons.inventory_2), label: 'Stock'),
+        NavigationDestination(icon: Icon(Icons.grid_view), label: 'More'),
+      ],
+    ),
+  );
 }
 
-class CustomersPage extends StatefulWidget{const CustomersPage({super.key});@override State<CustomersPage> createState()=>_CustomersPageState();}
-class _CustomersPageState extends State<CustomersPage>{List<Map<String,Object?>> data=[];String query='';Future<void> load()async{data=await DB.instance.rows('customers');if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c){final list=data.where((x)=>(x['name'].toString()+' '+x['phone'].toString()).toLowerCase().contains(query.toLowerCase())).toList();return Scaffold(appBar:AppBar(title:const Text('Customers')),floatingActionButton:FloatingActionButton.extended(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomerForm())).then((_){load();}),icon:const Icon(Icons.add),label:const Text('Add customer')),body:Column(children:[Padding(padding:const EdgeInsets.all(12),child:TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search name or phone'),onChanged:(v)=>setState(()=>query=v))),Expanded(child:list.isEmpty?blank('No customers yet.'):ListView(children:list.map((x)=>Card(child:ListTile(leading:CircleAvatar(child:Text(x['name'].toString()[0].toUpperCase())),title:Text(x['name'].toString()),subtitle:Text((x['phone']??'No phone').toString()),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CustomerProfile(customer:x))).then((_){load();})))).toList()))]));}}
-class CustomerForm extends StatefulWidget{const CustomerForm({super.key});@override State<CustomerForm> createState()=>_CustomerFormState();}
-class _CustomerFormState extends State<CustomerForm>{final name=TextEditingController(),phone=TextEditingController(),wa=TextEditingController(),address=TextEditingController(),notes=TextEditingController();String gender='Not specified',category='Regular';Widget f(String s,TextEditingController t)=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:t,decoration:InputDecoration(labelText:s)));@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Add customer')),body:ListView(padding:const EdgeInsets.all(16),children:[f('Full name',name),f('Mobile number',phone),f('WhatsApp number',wa),f('Address',address),DropdownButtonFormField(value:gender,items:['Not specified','Male','Female','Child'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>gender=v!)),const SizedBox(height:10),DropdownButtonFormField(value:category,items:['Regular','VIP','New','Bridal','Wholesale'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>category=v!)),f('Notes / preferences',notes),FilledButton(onPressed:()async{if(name.text.trim().isEmpty){await toast(c,'Name is required');return;}await DB.instance.add('customers',{'name':name.text.trim(),'phone':phone.text,'whatsapp':wa.text,'address':address.text,'gender':gender,'category':category,'notes':notes.text,'created':DateTime.now().toIso8601String()});if(mounted)Navigator.pop(c);},child:const Text('Save customer'))]));}}
+class Dashboard extends StatefulWidget {
+  const Dashboard({super.key});
+  @override
+  State<Dashboard> createState() => _DashboardState();
+}
+class _DashboardState extends State<Dashboard> {
+  int orders = 0, pending = 0, customers = 0, low = 0;
+  double paid = 0, spent = 0, balance = 0;
+  bool loading = true;
 
-class CustomerProfile extends StatefulWidget{final Map<String,Object?> customer;const CustomerProfile({super.key,required this.customer});@override State<CustomerProfile> createState()=>_CustomerProfileState();}
-class _CustomerProfileState extends State<CustomerProfile>{List<Map<String,Object?>> measurements=[],orders=[];Future<void> load()async{measurements=await DB.instance.rows('measurements',where:'customer_id=?',args:[widget.customer['id']]);orders=await DB.instance.rows('orders',where:'customer_id=?',args:[widget.customer['id']]);if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.customer['name'].toString())),floatingActionButton:FloatingActionButton.extended(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementForm(customer:widget.customer))).then((_){load();}),icon:const Icon(Icons.straighten),label:const Text('Measurements')),body:ListView(children:[ListTile(leading:const Icon(Icons.phone),title:Text((widget.customer['phone']??'—').toString())),heading('Measurement history'),if(measurements.isEmpty)blank('No measurements saved') else ...measurements.map((m)=>ListTile(title:Text(m['garment'].toString()),subtitle:Text(m['unit'].toString()+' · '+dateLabel(m['created'])),onTap:()=>showDialog(context:c,builder:(_)=>AlertDialog(title:Text(m['garment'].toString()),content:Text(const JsonEncoder.withIndent('  ').convert(jsonDecode(m['values_json'].toString())))))),heading('Order history'),...orders.map((o)=>ListTile(title:Text(o['number'].toString()+' · '+o['item'].toString()),subtitle:Text(o['status'].toString()+' · PKR '+money.format(o['total']))))]));}}
-class MeasurementForm extends StatefulWidget{final Map<String,Object?> customer;const MeasurementForm({super.key,required this.customer});@override State<MeasurementForm> createState()=>_MeasurementFormState();}
-class _MeasurementFormState extends State<MeasurementForm>{final fields=['Length','Chest','Bust','Waist','Hip','Shoulder','Sleeve','Neck','Collar','Armhole','Cuff','Biceps','Trouser length','Knee','Bottom','Shalwar length','Front neck','Back neck','Flare'];final controllers=<String,TextEditingController>{};final notes=TextEditingController();String garment='Shalwar Kameez',unit='Inches';@override void initState(){super.initState();for(final f in fields){controllers[f]=TextEditingController();}}@override void dispose(){for(final x in controllers.values){x.dispose();}notes.dispose();super.dispose();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Measurement sheet')),body:ListView(padding:const EdgeInsets.all(16),children:[DropdownButtonFormField(value:garment,items:['Shalwar Kameez','Kurta','Waistcoat','Sherwani','2-Piece Suit','3-Piece Suit','Shirt','Trouser','Coat','Blazer','Ladies Suit','Maxi','Frock','Lehenga','Blouse','Abaya','Bridal Dress','Children Suit','School Uniform','Custom'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>garment=v!)),const SizedBox(height:10),DropdownButtonFormField(value:unit,items:['Inches','Centimeters'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>unit=v!)),const SizedBox(height:10),GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:2.7,children:fields.map((f)=>TextField(controller:controllers[f],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:f))).toList()),TextField(controller:notes,decoration:const InputDecoration(labelText:'Notes')),const SizedBox(height:12),FilledButton(onPressed:()async{final vals=<String,double>{};for(final e in controllers.entries){final v=double.tryParse(e.value.text);if(v!=null)vals[e.key]=v;}await DB.instance.add('measurements',{'customer_id':widget.customer['id'],'garment':garment,'unit':unit,'values_json':jsonEncode(vals),'notes':notes.text,'created':DateTime.now().toIso8601String()});if(mounted)Navigator.pop(c);},child:const Text('Save measurements'))]));}}
+  Future<void> load() async {
+    final db = ShopDb.instance;
+    final os = await db.list('orders');
+    final cs = await db.list('customers');
+    final ss = await db.list('stock');
+    final p = await db.sum('payments');
+    final e = await db.sum('expenses');
+    if (!mounted) return;
+    setState(() {
+      orders = os.where((x) => x['delivery'] != null && x['delivery'].toString().startsWith(today())).length;
+      pending = os.where((x) => !['Delivered','Cancelled'].contains(x['status'])).length;
+      customers = cs.length;
+      low = ss.where((x) => (x['qty'] as num) <= (x['min_qty'] as num)).length;
+      paid = p; spent = e;
+      balance = os.fold<double>(0, (a,x) => a + (x['balance'] as num).toDouble());
+      loading = false;
+    });
+  }
 
-class StockPage extends StatefulWidget{const StockPage({super.key});@override State<StockPage> createState()=>_StockPageState();}
-class _StockPageState extends State<StockPage>{List<Map<String,Object?>> data=[];Future<void> load()async{data=await DB.instance.rows('stock');if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Fabric & inventory')),floatingActionButton:FloatingActionButton.extended(onPressed:()=>showDialog(context:c,builder:(_)=>const StockForm()).then((_){load();}),icon:const Icon(Icons.add),label:const Text('Add item')),body:data.isEmpty?blank('Add fabric, thread, buttons and other materials.'):ListView(children:data.map((x)=>Card(child:ListTile(title:Text(x['name'].toString()),subtitle:Text(x['category'].toString()+' · '+x['qty'].toString()+' '+x['unit'].toString()),trailing:PopupMenuButton<String>(onSelected:(v)async{if(v=='delete'){await DB.instance.db.delete('stock',where:'id=?',whereArgs:[x['id']]);}else{final ctrl=TextEditingController();final n=await showDialog<double>(context:c,builder:(_)=>AlertDialog(title:const Text('Stock adjustment'),content:TextField(controller:ctrl,keyboardType:const TextInputType.numberWithOptions(signed:true),decoration:const InputDecoration(labelText:'Quantity change (+/-)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctrl.text)),child:const Text('Apply'))]));if(n!=null)await DB.instance.db.rawUpdate('UPDATE stock SET qty=qty+? WHERE id=?',[n,x['id']]);}load();},itemBuilder:(_)=>const [PopupMenuItem(value:'adjust',child:Text('Adjust')),PopupMenuItem(value:'delete',child:Text('Delete'))])))).toList()));}}
-class StockForm extends StatefulWidget{const StockForm({super.key});@override State<StockForm> createState()=>_StockFormState();}
-class _StockFormState extends State<StockForm>{final name=TextEditingController(),qty=TextEditingController(text:'0'),unit=TextEditingController(text:'meters'),min=TextEditingController(text:'0'),price=TextEditingController(text:'0'),color=TextEditingController();String category='Fabric';Widget f(String s,TextEditingController t)=>Padding(padding:const EdgeInsets.only(top:8),child:TextField(controller:t,decoration:InputDecoration(labelText:s)));@override Widget build(BuildContext c)=>AlertDialog(title:const Text('Add inventory item'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[f('Name',name),DropdownButtonFormField(value:category,items:['Fabric','Thread','Buttons','Zippers','Needles','Lace','Lining','Interfacing','Embroidery','Packaging','Other'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>category=v!)),f('Color',color),f('Quantity',qty),f('Unit',unit),f('Purchase price',price),f('Low stock level',min)])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()async{if(name.text.isEmpty)return;await DB.instance.add('stock',{'name':name.text,'category':category,'color':color.text,'qty':double.tryParse(qty.text)??0,'unit':unit.text,'buy':double.tryParse(price.text)??0,'min_qty':double.tryParse(min.text)??0});if(mounted)Navigator.pop(c);},child:const Text('Save'))]);}}
+  @override
+  void initState() { super.initState(); load(); }
 
-class MorePage extends StatelessWidget{const MorePage({super.key});@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Business tools')),body:ListView(children:[tile(c,'Design recipes',Icons.design_services,const DesignsPage()),tile(c,'Payments & expenses',Icons.account_balance,const AccountsPage()),tile(c,'Calculators',Icons.calculate,const CalculatorPage()),tile(c,'Reports',Icons.bar_chart,const ReportsPage()),tile(c,'Backup',Icons.backup,const BackupPage()),tile(c,'Shop settings',Icons.settings,const SettingsPage())]));Widget tile(BuildContext c,String s,IconData i,Widget w)=>ListTile(leading:CircleAvatar(child:Icon(i,color:purple)),title:Text(s),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>w));}
-class DesignsPage extends StatefulWidget{const DesignsPage({super.key});@override State<DesignsPage> createState()=>_DesignsPageState();}
-class _DesignsPageState extends State<DesignsPage>{List<Map<String,Object?>> rows=[];Future<void> load()async{rows=await DB.instance.rows('designs');if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Design recipes')),floatingActionButton:FloatingActionButton.extended(onPressed:()=>showDialog(context:c,builder:(_)=>const DesignForm()).then((_){load();}),icon:const Icon(Icons.add),label:const Text('Add recipe')),body:rows.isEmpty?blank('Save cutting and stitching instructions here.'):ListView(children:rows.map((x)=>ListTile(title:Text(x['name'].toString()),subtitle:Text((x['category']??'').toString()+' · '+(x['fabric']??'').toString()),onTap:()=>showDialog(context:c,builder:(_)=>AlertDialog(title:Text(x['name'].toString()),content:SingleChildScrollView(child:Text('Front: '+x['front'].toString()+'\nBack: '+x['back'].toString()+'\nNeck: '+x['neck'].toString()+'\nSleeves: '+x['sleeves'].toString()+'\nCutting: '+x['cutting'].toString()+'\nStitching: '+x['stitching'].toString()+'\nNotes: '+x['notes'].toString()))))).toList()));}}
-class DesignForm extends StatefulWidget{const DesignForm({super.key});@override State<DesignForm> createState()=>_DesignFormState();}
-class _DesignFormState extends State<DesignForm>{final labels=['Recipe name','Category','Front design','Back design','Neck / collar','Sleeves / cuffs','Cutting instructions','Stitching instructions','Fabric','Notes'];final cts=<TextEditingController>[];@override void initState(){super.initState();for(var i=0;i<labels.length;i++){cts.add(TextEditingController());}}@override Widget build(BuildContext c)=>AlertDialog(title:const Text('New design recipe'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:List.generate(labels.length,(i)=>Padding(padding:const EdgeInsets.only(bottom:8),child:TextField(controller:cts[i],decoration:InputDecoration(labelText:labels[i])))))),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()async{if(cts[0].text.isEmpty)return;await DB.instance.add('designs',{'name':cts[0].text,'category':cts[1].text,'front':cts[2].text,'back':cts[3].text,'neck':cts[4].text,'sleeves':cts[5].text,'cutting':cts[6].text,'stitching':cts[7].text,'fabric':cts[8].text,'notes':cts[9].text});if(mounted)Navigator.pop(c);},child:const Text('Save'))]);}
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: load,
+    child: ListView(children: [
+      Container(
+        padding: const EdgeInsets.all(22),
+        decoration: const BoxDecoration(color: navy,
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('TAILOR MASTER PRO', style: TextStyle(color: gold, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
+          const SizedBox(height: 10),
+          const Text('Your tailoring shop.\nOne smart workspace.',
+            style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(DateFormat('EEEE, dd MMM yyyy').format(DateTime.now()), style: const TextStyle(color: Colors.white70)),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderForm())),
+            icon: const Icon(Icons.add), label: const Text('Create new order')),
+        ]),
+      ),
+      if (loading) const LinearProgressIndicator()
+      else Padding(
+        padding: const EdgeInsets.all(14),
+        child: GridView.count(
+          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 2, childAspectRatio: 1.6, crossAxisSpacing: 9, mainAxisSpacing: 9,
+          children: [
+            stat("Today's due orders", orders.toString(), Icons.today, purple),
+            stat('Pending orders', pending.toString(), Icons.pending_actions, Colors.orange),
+            stat('Customers', customers.toString(), Icons.people, purple),
+            stat('Low stock', low.toString(), Icons.warning, Colors.red),
+            stat('Payments', 'PKR ' + fmt.format(paid), Icons.payments, Colors.green),
+            stat('Outstanding', 'PKR ' + fmt.format(balance), Icons.account_balance_wallet, Colors.deepOrange),
+            stat('Expenses', 'PKR ' + fmt.format(spent), Icons.money_off, Colors.blueGrey),
+            stat('Cash movement', 'PKR ' + fmt.format(paid-spent), Icons.analytics, navy),
+          ],
+        ),
+      ),
+    ]),
+  );
+}
 
-class AccountsPage extends StatefulWidget{const AccountsPage({super.key});@override State<AccountsPage> createState()=>_AccountsPageState();}
-class _AccountsPageState extends State<AccountsPage>{double paid=0,expenses=0;List<Map<String,Object?>> p=[],e=[];Future<void> load()async{paid=await DB.instance.sum('payments','amount');expenses=await DB.instance.sum('expenses','amount');p=await DB.instance.rows('payments');e=await DB.instance.rows('expenses');if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Payments & expenses')),floatingActionButton:FloatingActionButton(onPressed:()=>showModalBottomSheet(context:c,builder:(_)=>SafeArea(child:Wrap(children:[ListTile(title:const Text('Record payment'),onTap:()async{Navigator.pop(c);await Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(payment:true)));load();}),ListTile(title:const Text('Record expense'),onTap:()async{Navigator.pop(c);await Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(payment:false)));load();})]))),child:const Icon(Icons.add)),body:ListView(padding:const EdgeInsets.all(12),children:[Row(children:[Expanded(child:metric('Payments','PKR '+money.format(paid),Icons.payments,color:Colors.green)),const SizedBox(width:8),Expanded(child:metric('Expenses','PKR '+money.format(expenses),Icons.money_off,color:Colors.red))]),heading('Recent payments'),...p.take(20).map((x)=>ListTile(title:Text('PKR '+money.format(x['amount'])+' · '+x['kind'].toString()),subtitle:Text(x['method'].toString()+' · '+dateLabel(x['created'])))),heading('Recent expenses'),...e.take(20).map((x)=>ListTile(title:Text(x['title'].toString()+' · PKR '+money.format(x['amount'])),subtitle:Text(x['category'].toString()+' · '+dateLabel(x['created']))))]));}}
-class MoneyForm extends StatefulWidget{final bool payment;const MoneyForm({super.key,required this.payment});@override State<MoneyForm> createState()=>_MoneyFormState();}
-class _MoneyFormState extends State<MoneyForm>{final title=TextEditingController(),amount=TextEditingController(),notes=TextEditingController();String category='Other',method='Cash',kind='Payment';@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.payment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[if(!widget.payment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount PKR')),const SizedBox(height:10),DropdownButtonFormField(value:widget.payment?kind:category,items:(widget.payment?['Payment','Advance','Final settlement','Other income','Refund']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>widget.payment?kind=v!:category=v!)),const SizedBox(height:10),DropdownButtonFormField(value:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>method=v!)),TextField(controller:notes,decoration:const InputDecoration(labelText:'Notes')),const SizedBox(height:14),FilledButton(onPressed:()async{final n=double.tryParse(amount.text);if(n==null||n<=0){await toast(c,'Enter a valid amount');return;}if(widget.payment){await DB.instance.add('payments',{'amount':n,'method':method,'kind':kind,'notes':notes.text,'created':DateTime.now().toIso8601String()});}else{if(title.text.isEmpty){await toast(c,'Enter expense title');return;}await DB.instance.add('expenses',{'title':title.text,'category':category,'amount':n,'method':method,'notes':notes.text,'created':DateTime.now().toIso8601String()});}if(mounted)Navigator.pop(c);},child:const Text('Save'))]));}}
+class OrderList extends StatefulWidget {
+  const OrderList({super.key});
+  @override
+  State<OrderList> createState() => _OrderListState();
+}
+class _OrderListState extends State<OrderList> {
+  List<Map<String,Object?>> rows = [];
+  final statuses = ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready','Delivered','Cancelled'];
+  Future<void> load() async { rows = await ShopDb.instance.list('orders'); if (mounted) setState(() {}); }
+  @override
+  void initState() { super.initState(); load(); }
 
-class CalculatorPage extends StatefulWidget{const CalculatorPage({super.key});@override State<CalculatorPage> createState()=>_CalculatorPageState();}
-class _CalculatorPageState extends State<CalculatorPage>{final a=TextEditingController(),b=TextEditingController(),d=TextEditingController();String result='Enter values to calculate.';Widget f(String s,TextEditingController t)=>Padding(padding:const EdgeInsets.symmetric(vertical:7),child:TextField(controller:t,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:s)));@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Tailoring calculators')),body:ListView(padding:const EdgeInsets.all(16),children:[const Text('Fabric requirement'),f('Garment length (m)',a),f('Sleeve / extra (m)',b),f('Allowance (m)',d),FilledButton(onPressed:()=>setState(()=>result='Fabric: '+money.format((double.tryParse(a.text)??0)+(double.tryParse(b.text)??0)+(double.tryParse(d.text)??0))+' meters'),child:const Text('Calculate fabric')),const Divider(height:30),const Text('Profit and margin'),f('Selling price PKR',a),f('Total cost PKR',b),FilledButton(onPressed:()=>setState((){final x=double.tryParse(a.text)??0,y=double.tryParse(b.text)??0;result='Profit PKR '+money.format(x-y)+' · Margin '+(x==0?'0':money.format((x-y)/x*100))+'%';}),child:const Text('Calculate profit')),const Divider(height:30),const Text('Measurement conversion'),f('Value',d),Row(children:[Expanded(child:OutlinedButton(onPressed:()=>setState(()=>result=d.text+' inches = '+money.format((double.tryParse(d.text)??0)*2.54)+' cm'),child:const Text('Inches to cm'))),Expanded(child:OutlinedButton(onPressed:()=>setState(()=>result=d.text+' cm = '+money.format((double.tryParse(d.text)??0)/2.54)+' inches'),child:const Text('cm to inches')))]),const SizedBox(height:18),Text(result,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:purple))]));}
-class ReportsPage extends StatefulWidget{const ReportsPage({super.key});@override State<ReportsPage> createState()=>_ReportsPageState();}
-class _ReportsPageState extends State<ReportsPage>{int count=0,delivered=0,pending=0;double total=0,balance=0,paid=0,expenses=0;Future<void> load()async{final o=await DB.instance.rows('orders');count=o.length;delivered=o.where((x)=>x['status']=='Delivered').length;pending=o.where((x)=>!['Delivered','Cancelled'].contains(x['status'])).length;total=o.fold<double>(0,(a,x)=>a+(x['total'] as num).toDouble());balance=o.fold<double>(0,(a,x)=>a+(x['balance'] as num).toDouble());paid=await DB.instance.sum('payments','amount');expenses=await DB.instance.sum('expenses','amount');if(mounted)setState((){});}@override void initState(){super.initState();load();}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Reports'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(16),children:[metric('Order value','PKR '+money.format(total),Icons.receipt),const SizedBox(height:8),metric('Payments','PKR '+money.format(paid),Icons.payments),const SizedBox(height:8),metric('Outstanding','PKR '+money.format(balance),Icons.account_balance_wallet,color:Colors.orange),const SizedBox(height:8),metric('Expenses','PKR '+money.format(expenses),Icons.money_off,color:Colors.red),const SizedBox(height:8),metric('Cash movement','PKR '+money.format(paid-expenses),Icons.analytics),heading('Orders'),ListTile(title:const Text('All orders'),trailing:Text(count.toString())),ListTile(title:const Text('Delivered'),trailing:Text(delivered.toString())),ListTile(title:const Text('In progress'),trailing:Text(pending.toString())),const Padding(padding:EdgeInsets.all(12),child:Text('Cash movement is not accounting profit; inventory cost and unpaid liabilities are not included.'))]));}
-class BackupPage extends StatelessWidget{const BackupPage({super.key});@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Backup & restore')),body:Padding(padding:const EdgeInsets.all(18),child:Column(children:[const Icon(Icons.backup,size:64,color:purple),const Text('Create a portable JSON backup of local shop data.'),const SizedBox(height:18),FilledButton.icon(onPressed:()async{final names=['customers','measurements','orders','stock','payments','expenses','designs','workers','settings'];final data=<String,dynamic>{'app':'Tailor Master Pro','version':1,'tables':{}};for(final t in names){data['tables'][t]=await DB.instance.rows(t);}final dir=await getApplicationDocumentsDirectory();final f=File(path.join(dir.path,'tailor_backup_'+DateFormat('yyyyMMdd_HHmm').format(DateTime.now())+'.json'));await f.writeAsString(const JsonEncoder.withIndent('  ').convert(data));await Share.shareXFiles([XFile(f.path)],text:'Tailor Master Pro backup');},icon:const Icon(Icons.upload_file),label:const Text('Create and share backup')),const SizedBox(height:10),const Text('Keep backups safe. Import/restore is not enabled in this build; no existing records will be overwritten automatically.')])));}
-class SettingsPage extends StatefulWidget{const SettingsPage({super.key});@override State<SettingsPage> createState()=>_SettingsPageState();}
-class _SettingsPageState extends State<SettingsPage>{final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController();String currency='PKR';@override void initState(){super.initState();load();}Future<void> load()async{final r=await DB.instance.rows('settings');final m={for(final x in r)x['key']:x['value']};shop.text=(m['shop']??'Tailor Master Pro').toString();phone.text=(m['phone']??'').toString();address.text=(m['address']??'').toString();currency=(m['currency']??'PKR').toString();if(mounted)setState((){});}@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Shop settings')),body:ListView(padding:const EdgeInsets.all(16),children:[TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')),TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),DropdownButtonFormField(value:currency,items:['PKR','USD','GBP','EUR','AED','SAR'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(v)=>setState(()=>currency=v!)),const SizedBox(height:12),FilledButton(onPressed:()async{for(final e in {'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency}.entries){await DB.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}if(mounted)await toast(c,'Settings saved locally');},child:const Text('Save settings'))]));}
-class MorePage extends StatelessWidget{const MorePage({super.key});@override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('More')),body:ListView(children:[_link(c,'Design recipes',Icons.design_services,const DesignsPage()),_link(c,'Payments and expenses',Icons.account_balance,const AccountsPage()),_link(c,'Calculators',Icons.calculate,const CalculatorPage()),_link(c,'Reports',Icons.bar_chart,const ReportsPage()),_link(c,'Backup',Icons.backup,const BackupPage()),_link(c,'Shop settings',Icons.settings,const SettingsPage())]));Widget _link(BuildContext c,String s,IconData i,Widget w)=>ListTile(leading:Icon(i,color:purple),title:Text(s),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>w));}
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Orders')),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderForm())).then((_) => load()),
+      icon: const Icon(Icons.add), label: const Text('New order')),
+    body: rows.isEmpty ? empty('No orders saved yet.') : ListView(
+      children: rows.map((row) => Card(child: ListTile(
+        title: Text(row['number'].toString() + ' · ' + row['item'].toString()),
+        subtitle: Text(row['status'].toString() + ' · Due ' + dateText(row['delivery']) +
+          '\nBalance PKR ' + fmt.format(row['balance'])),
+        trailing: PopupMenuButton<String>(
+          onSelected: (v) async {
+            await ShopDb.instance.db.update('orders', {'status':v}, where:'id=?', whereArgs:[row['id']]);
+            load();
+          },
+          itemBuilder: (_) => statuses.map((v) => PopupMenuItem(value:v, child:Text(v))).toList(),
+        ),
+      ))).toList(),
+    ),
+  );
+}
+
+class OrderForm extends StatefulWidget {
+  const OrderForm({super.key});
+  @override
+  State<OrderForm> createState() => _OrderFormState();
+}
+class _OrderFormState extends State<OrderForm> {
+  final item = TextEditingController();
+  final qty = TextEditingController(text:'1');
+  final charge = TextEditingController();
+  final extra = TextEditingController(text:'0');
+  final discount = TextEditingController(text:'0');
+  final advance = TextEditingController(text:'0');
+  final notes = TextEditingController();
+  String category = 'Men';
+  String status = 'New';
+  DateTime due = DateTime.now().add(const Duration(days:7));
+  double get total => (double.tryParse(charge.text) ?? 0) * (int.tryParse(qty.text) ?? 1)
+      + (double.tryParse(extra.text) ?? 0) - (double.tryParse(discount.text) ?? 0);
+
+  Widget field(String label, TextEditingController c) => Padding(
+    padding: const EdgeInsets.only(top:9),
+    child: TextField(controller:c, decoration:InputDecoration(labelText:label)),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('New order')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      field('Garment / item', item),
+      DropdownButtonFormField<String>(
+        initialValue: category,
+        items: ['Men','Women','Children','Bridal','Alteration','Uniform','Other']
+          .map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+        onChanged:(v)=>setState(()=>category=v!),
+      ),
+      field('Quantity',qty), field('Stitching charge per item',charge),
+      field('Additional charges',extra), field('Discount',discount), field('Advance received',advance),
+      DropdownButtonFormField<String>(
+        initialValue: status,
+        items: ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready']
+          .map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),
+        onChanged:(v)=>setState(()=>status=v!),
+      ),
+      ListTile(
+        title: const Text('Delivery date'),
+        subtitle: Text(DateFormat('dd MMM yyyy').format(due)),
+        trailing: const Icon(Icons.calendar_month),
+        onTap: () async {
+          final chosen = await showDatePicker(context:context,initialDate:due,
+            firstDate:DateTime.now().subtract(const Duration(days:365)),
+            lastDate:DateTime.now().add(const Duration(days:3650)));
+          if (chosen != null) setState(()=>due=chosen);
+        },
+      ),
+      field('Special instructions',notes),
+      Text('Total PKR ' + fmt.format(total) + ' | Balance PKR ' +
+        fmt.format(total-(double.tryParse(advance.text)??0)),
+        style: const TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:purple)),
+      const SizedBox(height:12),
+      FilledButton(onPressed:save,child:const Text('Save order')),
+    ]),
+  );
+
+  Future<void> save() async {
+    final count = Sqflite.firstIntValue(await ShopDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders')) ?? 0;
+    final q = int.tryParse(qty.text) ?? 0;
+    final a = double.tryParse(advance.text) ?? 0;
+    final amount = total;
+    if (item.text.trim().isEmpty || q < 1 || amount < 0 || a < 0 || a > amount) {
+      await message(context,'Check item, quantity, total and advance.');
+      return;
+    }
+    await ShopDb.instance.db.transaction((tx) async {
+      await tx.insert('orders', {
+        'number':'TMP-' + DateTime.now().year.toString() + '-' + (count+1).toString().padLeft(5,'0'),
+        'item':item.text,'category':category,'qty':q,'total':amount,'advance':a,
+        'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text,
+      });
+      if (a > 0) {
+        await tx.insert('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String()});
+      }
+    });
+    if (mounted) Navigator.pop(context);
+  }
+}
+
+class CustomerList extends StatefulWidget {
+  const CustomerList({super.key});
+  @override
+  State<CustomerList> createState()=>_CustomerListState();
+}
+class _CustomerListState extends State<CustomerList> {
+  List<Map<String,Object?>> rows=[];
+  String search='';
+  Future<void> load() async { rows=await ShopDb.instance.list('customers'); if(mounted)setState((){}); }
+  @override
+  void initState(){super.initState();load();}
+  @override
+  Widget build(BuildContext context) {
+    final shown=rows.where((r)=>(r['name'].toString()+' '+r['phone'].toString()).toLowerCase().contains(search.toLowerCase())).toList();
+    return Scaffold(
+      appBar:AppBar(title:const Text('Customers')),
+      floatingActionButton:FloatingActionButton.extended(
+        onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const CustomerForm())).then((_)=>load()),
+        icon:const Icon(Icons.add),label:const Text('Add customer')),
+      body:Column(children:[
+        Padding(padding:const EdgeInsets.all(12),child:TextField(
+          decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search name or phone'),
+          onChanged:(v)=>setState(()=>search=v))),
+        Expanded(child:shown.isEmpty?empty('No customers found.'):ListView(
+          children:shown.map((r)=>Card(child:ListTile(
+            leading:CircleAvatar(child:Text(r['name'].toString().substring(0,1).toUpperCase())),
+            title:Text(r['name'].toString()),subtitle:Text((r['phone']??'No phone').toString()),
+            onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CustomerProfile(customer:r))).then((_)=>load()),
+          ))).toList(),
+        )),
+      ]),
+    );
+  }
+}
+
+class CustomerForm extends StatefulWidget {
+  const CustomerForm({super.key});
+  @override
+  State<CustomerForm> createState()=>_CustomerFormState();
+}
+class _CustomerFormState extends State<CustomerForm> {
+  final name=TextEditingController(),phone=TextEditingController(),whatsapp=TextEditingController(),address=TextEditingController(),notes=TextEditingController();
+  String gender='Not specified';
+  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Add customer')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      field('Full name',name),field('Mobile number',phone),field('WhatsApp',whatsapp),field('Address',address),
+      DropdownButtonFormField<String>(initialValue:gender,items:['Not specified','Male','Female','Child'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>gender=v!)),
+      field('Notes and preferences',notes),
+      FilledButton(onPressed:()async{
+        if(name.text.trim().isEmpty){await message(context,'Name is required.');return;}
+        await ShopDb.instance.add('customers',{'name':name.text,'phone':phone.text,'whatsapp':whatsapp.text,'address':address.text,'gender':gender,'notes':notes.text});
+        if(mounted)Navigator.pop(context);
+      },child:const Text('Save customer')),
+    ]),
+  );
+}
+
+class CustomerProfile extends StatelessWidget {
+  final Map<String,Object?> customer;
+  const CustomerProfile({super.key,required this.customer});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(customer['name'].toString())),
+    body:ListView(children:[
+      ListTile(leading:const Icon(Icons.phone),title:Text((customer['phone']??'—').toString())),
+      ListTile(leading:const Icon(Icons.location_on),title:Text((customer['address']??'—').toString())),
+      ListTile(leading:const Icon(Icons.straighten),title:const Text('Measurements'),subtitle:const Text('Measurement records are stored locally.')),
+    ]),
+  );
+}
+
+class StockList extends StatefulWidget {
+  const StockList({super.key});
+  @override
+  State<StockList> createState()=>_StockListState();
+}
+class _StockListState extends State<StockList>{
+  List<Map<String,Object?>> rows=[];
+  Future<void> load()async{rows=await ShopDb.instance.list('stock');if(mounted)setState((){});}
+  @override
+  void initState(){super.initState();load();}
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Fabric and inventory')),
+    floatingActionButton:FloatingActionButton.extended(
+      onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const StockForm())).then((_)=>load()),
+      icon:const Icon(Icons.add),label:const Text('Add stock')),
+    body:rows.isEmpty?empty('Add fabric, thread, buttons and other materials.'):ListView(
+      children:rows.map((r)=>Card(child:ListTile(
+        title:Text(r['name'].toString()),
+        subtitle:Text(r['category'].toString()+' · '+r['qty'].toString()+' '+r['unit'].toString()),
+        trailing:Text((r['qty'] as num)<=(r['min_qty'] as num)?'LOW':''),
+      ))).toList(),
+    ),
+  );
+}
+
+class StockForm extends StatefulWidget {
+  const StockForm({super.key});
+  @override
+  State<StockForm> createState()=>_StockFormState();
+}
+class _StockFormState extends State<StockForm>{
+  final name=TextEditingController(),qty=TextEditingController(text:'0'),unit=TextEditingController(text:'meters'),min=TextEditingController(text:'0'),buy=TextEditingController(text:'0');
+  String category='Fabric';
+  Widget field(String label,TextEditingController c)=>Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:c,decoration:InputDecoration(labelText:label)));
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Add stock item')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      field('Item name',name),
+      DropdownButtonFormField<String>(initialValue:category,items:['Fabric','Thread','Buttons','Zippers','Needles','Lace','Lining','Embroidery','Packaging','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
+      field('Quantity',qty),field('Unit',unit),field('Purchase price',buy),field('Low stock level',min),
+      const SizedBox(height:12),
+      FilledButton(onPressed:()async{
+        if(name.text.trim().isEmpty)return;
+        await ShopDb.instance.add('stock',{'name':name.text,'category':category,'qty':double.tryParse(qty.text)??0,'unit':unit.text,'buy':double.tryParse(buy.text)??0,'min_qty':double.tryParse(min.text)??0});
+        if(mounted)Navigator.pop(context);
+      },child:const Text('Save stock')),
+    ]),
+  );
+}
+
+class MoreMenu extends StatelessWidget {
+  const MoreMenu({super.key});
+  Widget item(BuildContext context,String title,IconData icon,Widget page)=>ListTile(
+    leading:Icon(icon,color:purple),title:Text(title),trailing:const Icon(Icons.chevron_right),
+    onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page)));
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Business tools')),
+    body:ListView(children:[
+      item(context,'Design recipes',Icons.design_services,const GenericRecords(table:'designs',title:'Design recipes')),
+      item(context,'Worker records',Icons.engineering,const GenericRecords(table:'workers',title:'Workers')),
+      item(context,'Payments and expenses',Icons.account_balance,const Accounts()),
+      item(context,'Reports',Icons.bar_chart,const Reports()),
+      item(context,'Backup',Icons.backup,const Backup()),
+      item(context,'Shop settings',Icons.settings,const ShopSettings()),
+    ]),
+  );
+}
+
+class GenericRecords extends StatefulWidget {
+  final String table; final String title;
+  const GenericRecords({super.key,required this.table,required this.title});
+  @override State<GenericRecords> createState()=>_GenericRecordsState();
+}
+class _GenericRecordsState extends State<GenericRecords>{
+  List<Map<String,Object?>> rows=[];
+  Future<void> load()async{rows=await ShopDb.instance.list(widget.table);if(mounted)setState((){});}
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.title)),
+    floatingActionButton:FloatingActionButton.extended(
+      onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>GenericForm(table:widget.table,title:widget.title))).then((_)=>load()),
+      icon:const Icon(Icons.add),label:const Text('Add record')),
+    body:rows.isEmpty?empty('No records saved.'):ListView(
+      children:rows.map((r)=>Card(child:ListTile(
+        title:Text((r['name']??'Record').toString()),
+        subtitle:Text(r.entries.where((e)=>e.key!='id').map((e)=>e.key+': '+e.value.toString()).take(3).join(' · ')),
+      ))).toList(),
+    ),
+  );
+}
+
+class GenericForm extends StatefulWidget {
+  final String table;final String title;
+  const GenericForm({super.key,required this.table,required this.title});
+  @override State<GenericForm> createState()=>_GenericFormState();
+}
+class _GenericFormState extends State<GenericForm>{
+  final name=TextEditingController(),category=TextEditingController(),details=TextEditingController();
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text('Add '+widget.title)),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      TextField(controller:name,decoration:const InputDecoration(labelText:'Name')),
+      TextField(controller:category,decoration:const InputDecoration(labelText:'Category / role')),
+      TextField(controller:details,decoration:const InputDecoration(labelText:'Details / notes')),
+      const SizedBox(height:12),
+      FilledButton(onPressed:()async{
+        if(name.text.trim().isEmpty)return;
+        if(widget.table=='designs'){
+          await ShopDb.instance.add('designs',{'name':name.text,'category':category.text,'details':details.text});
+        }else{
+          await ShopDb.instance.add('workers',{'name':name.text,'role':category.text,'rate':0});
+        }
+        if(mounted)Navigator.pop(context);
+      },child:const Text('Save record')),
+    ]),
+  );
+}
+
+class Accounts extends StatefulWidget {
+  const Accounts({super.key});
+  @override State<Accounts> createState()=>_AccountsState();
+}
+class _AccountsState extends State<Accounts>{
+  double paid=0,spent=0;
+  Future<void> load()async{paid=await ShopDb.instance.sum('payments');spent=await ShopDb.instance.sum('expenses');if(mounted)setState((){});}
+  @override void initState(){super.initState();load();}
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Payments and expenses')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      stat('Payments received','PKR '+fmt.format(paid),Icons.payments,Colors.green),
+      const SizedBox(height:10),
+      stat('Expenses','PKR '+fmt.format(spent),Icons.money_off,Colors.red),
+      const SizedBox(height:10),
+      stat('Cash movement','PKR '+fmt.format(paid-spent),Icons.analytics,navy),
+      const SizedBox(height:16),
+      FilledButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>load()),child:const Text('Record payment')),
+      OutlinedButton(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:false))).then((_)=>load()),child:const Text('Record expense')),
+    ]),
+  );
+}
+
+class MoneyForm extends StatefulWidget{
+  final bool isPayment;const MoneyForm({super.key,required this.isPayment});
+  @override State<MoneyForm> createState()=>_MoneyFormState();
+}
+class _MoneyFormState extends State<MoneyForm>{
+  final title=TextEditingController(),amount=TextEditingController();
+  String category='Other',method='Cash';
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
+      TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount PKR')),
+      const SizedBox(height:10),
+      DropdownButtonFormField<String>(initialValue:category,items:(widget.isPayment?['Payment','Advance','Final settlement','Other income']:['Rent','Electricity','Salaries','Fabric','Accessories','Transport','Repairs','Other']).map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>category=v!)),
+      const SizedBox(height:10),
+      DropdownButtonFormField<String>(initialValue:method,items:['Cash','Bank','Easypaisa','JazzCash','Other'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>method=v!)),
+      const SizedBox(height:12),
+      FilledButton(onPressed:()async{
+        final value=double.tryParse(amount.text);
+        if(value==null||value<=0){await message(context,'Enter a valid amount.');return;}
+        if(widget.isPayment){
+          await ShopDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String()});
+        }else{
+          if(title.text.trim().isEmpty){await message(context,'Enter expense title.');return;}
+          await ShopDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String()});
+        }
+        if(mounted)Navigator.pop(context);
+      },child:const Text('Save')),
+    ]),
+  );
+}
+
+class Reports extends StatefulWidget{const Reports({super.key});@override State<Reports> createState()=>_ReportsState();}
+class _ReportsState extends State<Reports>{
+  int count=0,delivered=0;double value=0,balance=0,paid=0,spent=0;
+  Future<void> load()async{
+    final rows=await ShopDb.instance.list('orders');
+    count=rows.length;delivered=rows.where((r)=>r['status']=='Delivered').length;
+    value=rows.fold<double>(0,(a,r)=>a+(r['total'] as num).toDouble());
+    balance=rows.fold<double>(0,(a,r)=>a+(r['balance'] as num).toDouble());
+    paid=await ShopDb.instance.sum('payments');spent=await ShopDb.instance.sum('expenses');
+    if(mounted)setState((){});
+  }
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Reports')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    stat('Order value','PKR '+fmt.format(value),Icons.receipt,purple),
+    const SizedBox(height:8),stat('Payments','PKR '+fmt.format(paid),Icons.payments,Colors.green),
+    const SizedBox(height:8),stat('Outstanding','PKR '+fmt.format(balance),Icons.account_balance_wallet,Colors.orange),
+    const SizedBox(height:8),stat('Expenses','PKR '+fmt.format(spent),Icons.money_off,Colors.red),
+    const SizedBox(height:8),stat('Cash movement','PKR '+fmt.format(paid-spent),Icons.analytics,navy),
+    ListTile(title:const Text('All orders'),trailing:Text(count.toString())),
+    ListTile(title:const Text('Delivered'),trailing:Text(delivered.toString())),
+    const Padding(padding:EdgeInsets.all(12),child:Text('Cash movement is not accounting profit; material cost and liabilities are not included.')),
+  ]));
+}
+
+class Backup extends StatelessWidget{
+  const Backup({super.key});
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Backup')),
+    body:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
+      const Icon(Icons.backup,size:64,color:purple),
+      const Text('Create a portable JSON backup of local shop data.'),
+      const SizedBox(height:18),
+      FilledButton.icon(onPressed:()async{
+        final tables=['customers','orders','stock','measurements','payments','expenses','designs','workers','settings'];
+        final data=<String,dynamic>{'app':'Tailor Master Pro','version':1,'tables':<String,dynamic>{}};
+        for(final t in tables){data['tables'][t]=await ShopDb.instance.list(t);}
+        final dir=await getApplicationDocumentsDirectory();
+        final file=File(p.join(dir.path,'tailor_backup_'+DateFormat('yyyyMMdd_HHmm').format(DateTime.now())+'.json'));
+        await file.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
+        await Share.shareXFiles([XFile(file.path)],text:'Tailor Master Pro backup');
+      },icon:const Icon(Icons.upload_file),label:const Text('Create and share backup')),
+      const SizedBox(height:10),
+      const Text('Restore/import is not enabled in this initial build. Store backups safely.'),
+    ])),
+  );
+}
+
+class ShopSettings extends StatefulWidget{const ShopSettings({super.key});@override State<ShopSettings> createState()=>_ShopSettingsState();}
+class _ShopSettingsState extends State<ShopSettings>{
+  final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
+  Future<void> load()async{
+    final rows=await ShopDb.instance.list('settings');
+    final values={for(final row in rows)row['key']:row['value']};
+    shop.text=(values['shop']??'Tailor Master Pro').toString();
+    phone.text=(values['phone']??'').toString();
+    address.text=(values['address']??'').toString();
+  }
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Shop settings')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')),
+      TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),
+      TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),
+      const SizedBox(height:12),
+      FilledButton(onPressed:()async{
+        final values={'shop':shop.text,'phone':phone.text,'address':address.text};
+        for(final entry in values.entries){await ShopDb.instance.db.insert('settings',{'key':entry.key,'value':entry.value},conflictAlgorithm:ConflictAlgorithm.replace);}
+        if(mounted)await message(context,'Settings saved locally.');
+      },child:const Text('Save settings')),
+    ]),
+  );
+}
