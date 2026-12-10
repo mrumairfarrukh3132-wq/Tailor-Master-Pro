@@ -1,21 +1,20 @@
 # Tailor Master Pro
 
-Offline-first Flutter and SQLite tailoring shop management application.
+Flutter Android application with local SQLite storage and no Firebase/cloud database.
 
-## Included in this source build
-- Local SQLite database; no Firebase, cloud database, paid API, or employee login.
-- Dashboard with order, customer, stock, payment and expense summaries.
-- Customer records and searchable profiles.
-- Garment measurement sheets with inches/centimeters and measurement history.
-- Order creation, due dates, payment advance, balance and status workflow.
-- Fabric and accessory stock records with manual stock adjustments.
-- Reusable design recipe records.
+## Current source modules
+- Home dashboard with order, customer, low-stock, payment and expense summaries.
+- Order entry with category, quantity, charges, discount, advance, balance, delivery date and status workflow.
+- Customer directory and profiles.
+- Garment measurement data table in the local database.
+- Fabric and accessory stock records.
+- Design recipe and worker record tables.
 - Payment and expense records.
 - Fabric, profit and measurement conversion calculators.
-- Basic reports, local shop settings and JSON backup export.
+- Basic reports, shop settings and JSON backup export.
 
-## Android build
-GitHub Actions generates the Android platform project, resolves dependencies, runs analysis and tests, then builds a release APK. Open **Actions → Build Tailor Master Pro Android APK** and download the APK artifact after a successful run.
+## Build
+GitHub Actions generates the Android project, runs Dart analysis and builds a release APK. Download the `Tailor-Master-Pro-Android-APK` artifact from a successful Actions run.
 
-## Offline data
-Operational records are stored in the app's private SQLite database. Export backups regularly. Uninstalling the app can remove its private database.
+## Important
+This repository is an initial functional foundation, not yet the complete feature set in the master specification. In particular, restore/import, printing, WhatsApp invoice generation, advanced accounting, inventory auto-consumption, full Urdu/Arabic localization and several advanced tailoring workflows remain to be implemented. Back up local data regularly.
