@@ -114,9 +114,9 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     'DELIVERY: ' + dateText(order['delivery']),
     'STATUS: ${order['status']}',
     '------------------------------------------------',
-    'TOTAL:       PKR ' + fmt.format(order['total']),
-    'ADVANCE:     PKR ' + fmt.format(order['advance']),
-    'BALANCE DUE: PKR ' + fmt.format(order['balance']),
+    'TOTAL:       ' + money(order['total'] as num),
+    'ADVANCE:     ' + money(order['advance'] as num),
+    'BALANCE DUE: ' + money(order['balance'] as num),
     if ((order['notes'] ?? '').toString().trim().isNotEmpty) 'NOTES: ${order['notes']}',
     '------------------------------------------------',
     '          THANK YOU FOR YOUR BUSINESS!',
@@ -256,7 +256,7 @@ class _DashboardState extends State<Dashboard> {
           shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 2, childAspectRatio: 1.6, crossAxisSpacing: 9, mainAxisSpacing: 9,
           children: [
-            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage(pendingOnly:true)))),
             stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
             stat('Customers', customers.toString(), Icons.people, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomersPage()))),
             stat('Low stock', lowStock.toString(), Icons.warning, Colors.red, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
@@ -272,7 +272,8 @@ class _DashboardState extends State<Dashboard> {
 }
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key});
+  final bool pendingOnly;
+  const OrdersPage({super.key,this.pendingOnly=false});
   @override State<OrdersPage> createState() => _OrdersPageState();
 }
 class _OrdersPageState extends State<OrdersPage> {
@@ -282,15 +283,16 @@ class _OrdersPageState extends State<OrdersPage> {
   @override void initState() { super.initState(); load(); }
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: const Text('Orders')),
+    appBar: AppBar(title: Text(widget.pendingOnly ? 'Pending orders' : 'All orders')),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())).then((_) => load()),
       icon: const Icon(Icons.add), label: const Text('New order')),
-    body: data.isEmpty ? empty('No orders saved yet.') : ListView(
-      children: data.map((r) => Card(child: ListTile(
+    body: (widget.pendingOnly ? data.where((r)=>!['Delivered','Cancelled'].contains(r['status'])).toList() : data).isEmpty ? empty('No orders saved yet.') : ListView(
+      children: (widget.pendingOnly ? data.where((r)=>!['Delivered','Cancelled'].contains(r['status'])).toList() : data).map((r) => Card(child: ListTile(
         title: Text(r['number'].toString() + ' · ' + r['item'].toString()),
         subtitle: Text(r['status'].toString() + ' · Due ' + dateText(r['delivery']) +
           '\nBalance PKR ' + fmt.format(r['balance'])),
+        onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:r))),
         trailing: PopupMenuButton<String>(
           onSelected: (v) async {
             await AppDb.instance.db.update('orders', {'status':v}, where:'id=?', whereArgs:[r['id']]);
@@ -301,6 +303,25 @@ class _OrdersPageState extends State<OrdersPage> {
       ))).toList(),
     ),
   );
+}
+
+class OrderDetails extends StatelessWidget {
+  final Map<String,Object?> order;
+  const OrderDetails({super.key,required this.order});
+  @override
+  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Order details')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    Text(order['number'].toString(),style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+    const SizedBox(height:12),
+    ListTile(title:const Text('Item'),subtitle:Text(order['item'].toString())),
+    ListTile(title:const Text('Category'),subtitle:Text(order['category'].toString())),
+    ListTile(title:const Text('Quantity'),subtitle:Text(order['qty'].toString())),
+    ListTile(title:const Text('Status'),subtitle:Text(order['status'].toString())),
+    ListTile(title:const Text('Delivery date'),subtitle:Text(dateText(order['delivery']))),
+    ListTile(title:const Text('Total'),subtitle:Text(money(order['total'] as num))),
+    ListTile(title:const Text('Advance'),subtitle:Text(money(order['advance'] as num))),
+    ListTile(title:const Text('Balance'),subtitle:Text(money(order['balance'] as num))),
+    if ((order['notes']??'').toString().isNotEmpty) ListTile(title:const Text('Notes'),subtitle:Text(order['notes'].toString())),
+  ]));
 }
 
 class OrderForm extends StatefulWidget {
