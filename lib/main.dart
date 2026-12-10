@@ -114,7 +114,10 @@ class AppDb {
           for (final name in ['New','Measurement Pending','Cutting','Stitching','Finishing','Trial','Alteration','Ready']) { await d.insert('order_statuses', {'name':name,'position':0}); }
         }
         if(oldVersion < 7){
-          await d.execute("ALTER TABLE measurement_fields ADD COLUMN garment TEXT NOT NULL DEFAULT 'Shalwar Kameez'");
+          final fieldColumns=await d.rawQuery('PRAGMA table_info(measurement_fields)');
+          if(!fieldColumns.any((c)=>c['name']=='garment')){
+            await d.execute("ALTER TABLE measurement_fields ADD COLUMN garment TEXT NOT NULL DEFAULT 'Shalwar Kameez'");
+          }
           final types=await d.query('garment_types',orderBy:'name COLLATE NOCASE');
           for(final row in types){
             final g=row['name'].toString();
