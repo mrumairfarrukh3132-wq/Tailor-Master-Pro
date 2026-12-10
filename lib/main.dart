@@ -644,7 +644,7 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
     appBar:AppBar(title:const Text('Customer measurements'),actions:[IconButton(tooltip:'Manage measurement fields',onPressed:_manageFields,icon:const Icon(Icons.tune))]),
     body:ListView(padding:const EdgeInsets.all(14),children:[
       Row(children:[
-        Expanded(child:DropdownButtonFormField<int>(value:customerId,decoration:const InputDecoration(labelText:'Select customer'),items:customers.map((x)=>DropdownMenuItem<int>(value:x['id'] as int,child:Text('${x['customer_code']??''} · ${x['name']}'))).toList(),onChanged:(v)async{customerId=v;await _loadHistory();if(mounted)setState((){});})),
+        Expanded(child:DropdownButtonFormField<int>(value:customerId,decoration:const InputDecoration(labelText:'Select customer'),items:customers.map((x)=>DropdownMenuItem<int>(value:x['id'] as int,child:Text("${x['customer_code']??''} · ${x['name']}"))).toList(),onChanged:(v)async{customerId=v;await _loadHistory();if(mounted)setState((){});})),
         const SizedBox(width:8),IconButton.filled(onPressed:_quickAddCustomer,tooltip:'Add customer here',icon:const Icon(Icons.person_add)),
       ]),
       const SizedBox(height:10),
@@ -662,7 +662,7 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
       const Text('Customer measurement history',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
       if(customerId==null)const Padding(padding:EdgeInsets.all(12),child:Text('Select a customer to see saved measurements.')),
       if(customerId!=null&&history.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No measurements saved for this customer yet.')),
-      ...history.map((r){Map<String,dynamic> d={};try{d=Map<String,dynamic>.from(jsonDecode((r['data']??'{}').toString()) as Map);}catch(_){}return Card(child:ExpansionTile(title:Text('${r['garment']} · ${dateText(r['created'])}'),subtitle:Text('Unit: ${r['unit']}'),children:d.entries.map((e)=>ListTile(dense:true,title:Text(e.key),trailing:Text(e.value.toString()))).toList()));}),
+      ...history.map((r){Map<String,dynamic> d={};try{d=Map<String,dynamic>.from(jsonDecode((r['data']??'{}').toString()) as Map);}catch(_){}return Card(child:ExpansionTile(title:Text("${r['garment']} · ${dateText(r['created'])}"),subtitle:Text('Unit: ${r['unit']}'),children:d.entries.map((e)=>ListTile(dense:true,title:Text(e.key),trailing:Text(e.value.toString()))).toList()));}),
     ]),
   );
 }
