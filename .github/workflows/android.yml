@@ -14,10 +14,17 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Preserve app source and package manifest
+        run: |
+          cp lib/main.dart /tmp/tailor_main.dart
+          cp pubspec.yaml /tmp/tailor_pubspec.yaml
       - name: Generate Android platform project
         run: flutter create --platforms=android --org com.tailormasterpro .
-      - name: Remove generated template test
-        run: rm -rf test
+      - name: Restore app source and package manifest
+        run: |
+          cp /tmp/tailor_main.dart lib/main.dart
+          cp /tmp/tailor_pubspec.yaml pubspec.yaml
+          rm -rf test
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze Dart source
