@@ -156,6 +156,9 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   int orders = 0, pending = 0, customers = 0, lowStock = 0;
   double paid = 0, expenses = 0, balance = 0;
+  String boardText = '', boardImage = '';
+  double boardSize = 20;
+  int boardColor = 0xFF1976D2;
   bool loading = true;
   Future<void> load() async {
     final db = AppDb.instance;
@@ -164,6 +167,8 @@ class _DashboardState extends State<Dashboard> {
     final ss = await db.rows('stock');
     final p = await db.sum('payments');
     final e = await db.sum('expenses');
+    final settingRows = await db.rows('settings');
+    final settings = {for (final row in settingRows) row['key'].toString(): row['value']?.toString() ?? ''};
     if (!mounted) return;
     setState(() {
       orders = os.length;
@@ -171,6 +176,10 @@ class _DashboardState extends State<Dashboard> {
       customers = cs.length;
       lowStock = ss.where((r) => (r['qty'] as num) <= (r['min_qty'] as num)).length;
       paid = p; expenses = e;
+      boardText = settings['board_text'] ?? '';
+      boardImage = settings['board_image'] ?? '';
+      boardSize = double.tryParse(settings['board_size'] ?? '') ?? 20;
+      boardColor = int.tryParse(settings['board_color'] ?? '') ?? 0xFF1976D2;
       balance = os.fold<double>(0, (a,r) => a + (r['balance'] as num).toDouble());
       loading = false;
     });
@@ -197,6 +206,18 @@ class _DashboardState extends State<Dashboard> {
             icon: const Icon(Icons.add), label: const Text('Create new order')),
         ]),
       ),
+      if (boardText.trim().isNotEmpty || (boardImage.isNotEmpty && File(boardImage).existsSync()))
+        Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Container(
+          width: double.infinity, padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Color(boardColor), borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Colors.white, fontSize: boardSize, fontWeight: FontWeight.w600)),
+            if (boardImage.isNotEmpty && File(boardImage).existsSync()) ...[
+              if (boardText.trim().isNotEmpty) const SizedBox(height: 10),
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(boardImage), width: double.infinity, height: 170, fit: BoxFit.cover)),
+            ],
+          ]),
+        )),
       if (loading) const LinearProgressIndicator()
       else Padding(
         padding: const EdgeInsets.all(14),
@@ -602,8 +623,11 @@ class BackupPage extends StatelessWidget{
 
 class SettingsPage extends StatefulWidget{const SettingsPage({super.key});@override State<SettingsPage> createState()=>_SettingsPageState();}
 class _SettingsPageState extends State<SettingsPage>{
-  final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
-  String? logoPath;
+  final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),board=TextEditingController();
+  String? logoPath, boardImage;
+  double boardSize = 20;
+  int boardColor = 0xFF1976D2;
+  static const boardColors = <int>[0xFF1976D2,0xFF1565C0,0xFF00897B,0xFF6A1B9A,0xFFAD1457,0xFF424242,0xFFEF6C00,0xFF2E7D32];
   Future<void> pickLogo() async {
     final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
     if (picked == null) return;
@@ -614,6 +638,15 @@ class _SettingsPageState extends State<SettingsPage>{
     await AppDb.instance.db.insert('settings',{'key':'logo_path','value':target},conflictAlgorithm:ConflictAlgorithm.replace);
     if (mounted) setState(()=>logoPath=target);
   }
+  Future<void> pickBoardImage() async {
+    final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
+    if (picked == null) return;
+    final dir = await getApplicationDocumentsDirectory();
+    final ext = p.extension(picked.path).isEmpty ? '.jpg' : p.extension(picked.path);
+    final target = p.join(dir.path,'home_board_image$ext');
+    await File(picked.path).copy(target);
+    if (mounted) setState(()=>boardImage=target);
+  }
   Future<void> load()async{
     final rows=await AppDb.instance.rows('settings');
     final values={for(final row in rows)row['key']:row['value']};
@@ -621,6 +654,10 @@ class _SettingsPageState extends State<SettingsPage>{
     phone.text=(values['phone']??'').toString();
     address.text=(values['address']??'').toString();
     logoPath=values['logo_path']?.toString();
+    board.text=(values['board_text']??'').toString();
+    boardImage=values['board_image']?.toString();
+    boardSize=double.tryParse((values['board_size']??'20').toString())??20;
+    boardColor=int.tryParse((values['board_color']??'4280151730').toString())??0xFF1976D2;
     if (mounted) setState(() {});
   }
   @override void initState(){super.initState();load();}
@@ -631,8 +668,24 @@ class _SettingsPageState extends State<SettingsPage>{
     TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')),
     TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),
     TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),
+    const Divider(height:32),
+    const Text('Home page notice board',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    const SizedBox(height:6),
+    const Text('Write a shop announcement or add a picture. It will appear on the Home page.'),
+    TextField(controller:board,minLines:2,maxLines:5,decoration:const InputDecoration(labelText:'Board text / announcement',hintText:'Write your message here...')),
+    const SizedBox(height:12),
+    if(boardImage!=null && boardImage!.isNotEmpty && File(boardImage!).existsSync()) ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.file(File(boardImage!),height:150,fit:BoxFit.cover)),
+    Wrap(spacing:8,runSpacing:8,children:[
+      OutlinedButton.icon(onPressed:pickBoardImage,icon:const Icon(Icons.photo_library),label:const Text('Add / change picture')),
+      if(boardImage!=null && boardImage!.isNotEmpty) TextButton.icon(onPressed:()=>setState(()=>boardImage=null),icon:const Icon(Icons.delete_outline),label:const Text('Remove picture')),
+    ]),
+    const SizedBox(height:8),
+    Text('Text size: ' + boardSize.round().toString()),
+    Slider(value:boardSize,min:12,max:36,divisions:12,label:boardSize.round().toString(),onChanged:(v)=>setState(()=>boardSize=v)),
+    const Text('Board background color'),
+    Wrap(spacing:10,children:boardColors.map((v)=>InkWell(onTap:()=>setState(()=>boardColor=v),child:Container(width:34,height:34,decoration:BoxDecoration(color:Color(v),shape:BoxShape.circle,border:boardColor==v?Border.all(color:Colors.black,width:3):null)))).toList()),
     FilledButton(onPressed:()async{
-      final values={'shop':shop.text,'phone':phone.text,'address':address.text};
+      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'board_text':board.text,'board_image':boardImage??'','board_size':boardSize.toString(),'board_color':boardColor.toString()};
       for(final e in values.entries){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}
       if(mounted)await notifyUser(c,'Settings saved locally.');
     },child:const Text('Save settings')),
