@@ -681,8 +681,8 @@ class _GenericFormState extends State<GenericForm>{
 
 class AccountsPage extends StatefulWidget{const AccountsPage({super.key});@override State<AccountsPage> createState()=>_AccountsPageState();}
 class _AccountsPageState extends State<AccountsPage>{
-  double paid=0,spent=0;
-  Future<void> load()async{paid=await AppDb.instance.sum('payments');spent=await AppDb.instance.sum('expenses');if(mounted)setState((){});}
+  double paid=0,spent=0; List<Map<String,Object?>> payments=[];
+  Future<void> load()async{paid=await AppDb.instance.sum('payments');spent=await AppDb.instance.sum('expenses');payments=await AppDb.instance.rows('payments');if(mounted)setState((){});}
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Payments and expenses')),body:ListView(padding:const EdgeInsets.all(16),children:[
@@ -692,6 +692,8 @@ class _AccountsPageState extends State<AccountsPage>{
     const SizedBox(height:14),
     FilledButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>load()),child:const Text('Record payment')),
     OutlinedButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:false))).then((_)=>load()),child:const Text('Record expense')),
+    const Divider(height:28),const Text('Payment history',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    ...payments.map((p)=>Card(child:ListTile(title:Text(money(p['amount'] as num)+' · ${p['kind']??''}'),subtitle:Text('${p['payer_name']??'—'} · ${p['source']??'—'} · ${dateText(p['created'])}'),trailing:IconButton(tooltip:'Share receipt again',icon:const Icon(Icons.share),onPressed:()async{final file=await createPaymentReceiptImage(p,await readSettings());await Share.shareXFiles([XFile(file.path)],text:'Payment receipt PAY-${p['id']}');})))),
   ]));
 }
 
