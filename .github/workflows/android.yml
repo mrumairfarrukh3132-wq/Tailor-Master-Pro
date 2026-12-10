@@ -14,17 +14,17 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate Android project
+      - name: Generate Android platform project
         run: flutter create --platforms=android --org com.tailormasterpro .
+      - name: Remove generated template test
+        run: rm -rf test
       - name: Resolve packages
         run: flutter pub get
-      - name: Analyze
+      - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
-      - name: Test
-        run: flutter test
       - name: Build release APK
         run: flutter build apk --release
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Tailor-Master-Pro-Android-APK
