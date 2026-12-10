@@ -641,13 +641,14 @@ class CustomerProfile extends StatefulWidget {
  @override State<CustomerProfile> createState()=>_CustomerProfileState();
 }
 class _CustomerProfileState extends State<CustomerProfile>{
- List<Map<String,Object?>> orders=[],payments=[];
+ List<Map<String,Object?>> orders=[],payments=[],measurements=[];
  double total=0,paid=0,balance=0,discounts=0;
  int get cid=>widget.customer['id'] as int;
  @override void initState(){super.initState();_load();}
  Future<void> _load()async{
   orders=await AppDb.instance.db.query('orders',where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');
   payments=await AppDb.instance.db.query('payments',where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');
+  measurements=await AppDb.instance.db.query('measurements',where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');
   total=orders.fold<double>(0,(a,o)=>a+((o['total'] as num?)??0).toDouble());
   paid=payments.fold<double>(0,(a,p)=>a+((p['amount'] as num?)??0).toDouble());
   balance=orders.fold<double>(0,(a,o)=>a+((o['balance'] as num?)??0).toDouble());
@@ -695,115 +696,85 @@ class _CustomerProfileState extends State<CustomerProfile>{
    const Divider(),const Text('Payment history',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
    if(payments.isEmpty)const Text('No payments recorded yet.'),
    ...payments.map((p)=>ListTile(leading:const Icon(Icons.payments,color:Colors.green),title:Text(money(p['amount'] as num)),subtitle:Text('${dateText(p['created'])} · ${p['method']??'Cash'} · ${p['kind']??'Payment'} · Order ${p['order_id']??'Account'}'))),
-   const ListTile(title:Text('Measurements'),subtitle:Text('Measurement history is stored in the local database.'))
+   const Divider(),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Customer measurements',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),TextButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(customerId:cid))).then((_)=>_load()),icon:const Icon(Icons.add),label:const Text('Add new'))]),
+   if(measurements.isEmpty)const Text('No saved measurements for this customer.'),
+   ...measurements.map((m)=>MeasurementRecordCard(record:m,customerName:widget.customer['name'].toString(),onEdit:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(recordId:m['id'] as int))).then((_)=>_load()))),
   ]));
 }
 
 class MeasurementsPage extends StatefulWidget {
-  const MeasurementsPage({super.key});
-  @override State<MeasurementsPage> createState()=>_MeasurementsPageState();
+ const MeasurementsPage({super.key});
+ @override State<MeasurementsPage> createState()=>_MeasurementsPageState();
 }
 class _MeasurementsPageState extends State<MeasurementsPage>{
-  List<Map<String,Object?>> customers=[];
-  List<Map<String,Object?>> fields=[];
-  List<Map<String,Object?>> history=[];
-  List<Map<String,Object?>> garmentTypes=[];
-  int? customerId;
-  String unit='Inches';
-  final garment=TextEditingController();
-  final notes=TextEditingController();
-  final Map<int,TextEditingController> values={};
-  @override void initState(){super.initState();_load();}
-  @override void dispose(){for(final c in values.values){c.dispose();}garment.dispose();notes.dispose();super.dispose();}
-  Future<void> _load()async{
-    customers=await AppDb.instance.rows('customers');
-    garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
-    if(garmentTypes.isEmpty){
-      for(final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']){await AppDb.instance.add('garment_types',{'name':name});}
-      garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
-    }
-    if(garment.text.trim().isEmpty && garmentTypes.isNotEmpty) garment.text='Shalwar Kameez';
-    final selected=garment.text.trim();
-    fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[selected],orderBy:'position ASC,id ASC');
-    if(fields.isEmpty && selected.isNotEmpty){
-      final fs=defaultMeasurementFields(selected);
-      for(var i=0;i<fs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':selected,'name':fs[i],'position':i});}
-      fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[selected],orderBy:'position ASC,id ASC');
-    }
-    for(final field in fields){final id=field['id'] as int;values.putIfAbsent(id,()=>TextEditingController());}
-    await _loadHistory();
-    if(mounted)setState((){});
-  }
-  Future<void> _loadHistory()async{
-    if(customerId==null){history=[];return;}
-    history=await AppDb.instance.db.query('measurements',where:'customer_id=?',whereArgs:[customerId],orderBy:'id DESC');
-  }
-  Future<void> _quickAddCustomer()async{
-    final name=TextEditingController(),phone=TextEditingController();
-    final ok=await showDialog<bool>(context:context,builder:(dc)=>AlertDialog(
-      title:const Text('Add customer for measurements'),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Customer name')),TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Phone (optional)'))]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(dc,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(dc,true),child:const Text('Add customer'))],
-    ));
-    if(ok==true&&name.text.trim().isNotEmpty){
-      final id=await AppDb.instance.add('customers',{'name':name.text.trim(),'phone':phone.text.trim(),'address':'','gender':'Not specified','notes':''});
-      await AppDb.instance.db.update('customers',{'customer_code':'CUS-'+id.toString().padLeft(5,'0')},where:'id=?',whereArgs:[id]);
-      customerId=id;
-      await _load();
-    }
-    name.dispose();phone.dispose();
-  }
-  Future<void> _save()async{
-    if(customerId==null){await notifyUser(context,'Please select or add a customer first.');return;}
-    if(garment.text.trim().isEmpty){await notifyUser(context,'Enter garment name, for example Shalwar Kameez.');return;}
-    final data=<String,String>{};
-    for(final f in fields){final id=f['id'] as int;data[f['name'].toString()]=values[id]?.text.trim()??'';}
-    data['Notes']=notes.text.trim();
-    if(data.values.every((v)=>v.isEmpty)){await notifyUser(context,'Enter at least one measurement or note.');return;}
-    await AppDb.instance.add('measurements',{'customer_id':customerId,'garment':garment.text.trim(),'unit':unit,'data':jsonEncode(data),'created':DateTime.now().toIso8601String()});
-    for(final controller in values.values){controller.clear();}
-    notes.clear();for(final controller in values.values){controller.clear();}
-    await _loadHistory();
-    if(mounted){setState((){});await notifyUser(context,'Customer measurements saved.');}
-  }
-  @override
-  Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Customer measurements')),
-    body:ListView(padding:const EdgeInsets.all(14),children:[
-      Row(children:[
-        Expanded(child:DropdownButtonFormField<int>(value:customerId,decoration:const InputDecoration(labelText:'Select customer'),items:customers.map((x)=>DropdownMenuItem<int>(value:x['id'] as int,child:Text("${x['customer_code']??''} · ${x['name']}"))).toList(),onChanged:(v)async{customerId=v;await _loadHistory();if(mounted)setState((){});})),
-        const SizedBox(width:8),IconButton.filled(onPressed:_quickAddCustomer,tooltip:'Add customer here',icon:const Icon(Icons.person_add)),
-      ]),
-      const SizedBox(height:10),
-      DropdownButtonFormField<String>(
-        value:garmentTypes.any((x)=>x['name']==garment.text)?garment.text:null,
-        decoration:const InputDecoration(labelText:'Garment / suit name'),
-        items:garmentTypes.map((x)=>DropdownMenuItem<String>(value:x['name'].toString(),child:Text(x['name'].toString()))).toList(),
-        onChanged:(v)async{if(v!=null){
-           for(final controller in values.values){controller.dispose();}
-           values.clear();garment.text=v;
-           fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[v],orderBy:'position ASC,id ASC');
-           if(fields.isEmpty){final fs=defaultMeasurementFields(v);for(var i=0;i<fs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':v,'name':fs[i],'position':i});}fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[v],orderBy:'position ASC,id ASC');}
-           for(final field in fields){values[field['id'] as int]=TextEditingController();}
-           if(mounted)setState((){});
-         }},
-      ),
-      const SizedBox(height:8),
-      DropdownButtonFormField<String>(value:unit,decoration:const InputDecoration(labelText:'Measurement unit'),items:const [DropdownMenuItem(value:'Inches',child:Text('Inches')),DropdownMenuItem(value:'Centimeters',child:Text('Centimeters'))],onChanged:(v)=>setState(()=>unit=v??'Inches')),
-      const SizedBox(height:8),
-      const Text('Measurements',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-      ...fields.map((f){final id=f['id'] as int;return Padding(padding:const EdgeInsets.only(top:8),child:TextField(controller:values[id],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:f['name'].toString(),suffixText:unit=='Inches'?'in':'cm')));}),
-      const SizedBox(height:8),
-      TextField(controller:notes,maxLines:3,decoration:const InputDecoration(labelText:'Notes / silai instructions',hintText:'Single silai, double silai, fitting, collar, cuff or other details...')),
-      const SizedBox(height:12),
-      FilledButton.icon(onPressed:_save,icon:const Icon(Icons.save),label:const Text('Save measurements')),
-      const Divider(height:30),
-      const Text('Customer measurement history',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-      if(customerId==null)const Padding(padding:EdgeInsets.all(12),child:Text('Select a customer to see saved measurements.')),
-      if(customerId!=null&&history.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No measurements saved for this customer yet.')),
-      ...history.map((r){Map<String,dynamic> d={};try{d=Map<String,dynamic>.from(jsonDecode((r['data']??'{}').toString()) as Map);}catch(_){}return Card(child:ExpansionTile(title:Text("${r['garment']} · ${dateText(r['created'])}"),subtitle:Text('Unit: ${r['unit']}'),children:d.entries.map((e)=>ListTile(dense:true,title:Text(e.key),trailing:Text(e.value.toString()))).toList()));}),
-    ]),
-  );
+ List<Map<String,Object?>> rows=[],customers=[];String search='';
+ Future<void> _load()async{rows=await AppDb.instance.db.query('measurements',orderBy:'id DESC');customers=await AppDb.instance.rows('customers');if(mounted)setState((){});}
+ @override void initState(){super.initState();_load();}
+ String _customerName(Object? id)=>customers.firstWhere((x)=>x['id']==id,orElse:()=>{})['name']?.toString()??'Unknown customer';
+ @override Widget build(BuildContext c){
+  final visible=rows.where((r)=>(r['garment'].toString()+' '+_customerName(r['customer_id'])).toLowerCase().contains(search.toLowerCase())).toList();
+  return Scaffold(appBar:AppBar(title:const Text('All measurements')),
+   floatingActionButton:FloatingActionButton.extended(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MeasurementEditor())).then((_)=>_load()),icon:const Icon(Icons.add),label:const Text('Create new')),
+   body:Column(children:[Padding(padding:const EdgeInsets.all(12),child:TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search customer or garment'),onChanged:(v)=>setState(()=>search=v))),
+    Expanded(child:visible.isEmpty?empty('No measurements found. Tap Create New to add one.'):ListView.builder(itemCount:visible.length,itemBuilder:(ctx,i){final r=visible[i];return MeasurementRecordCard(record:r,customerName:_customerName(r['customer_id']),onEdit:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(recordId:r['id'] as int))).then((_)=>_load()));}))
+   ]));
+ }
+}
+class MeasurementRecordCard extends StatelessWidget{
+ final Map<String,Object?> record;final String customerName;final VoidCallback onEdit;
+ const MeasurementRecordCard({super.key,required this.record,required this.customerName,required this.onEdit});
+ @override Widget build(BuildContext c){
+  Map<String,dynamic> data={};try{data=Map<String,dynamic>.from(jsonDecode((record['data']??'{}').toString()) as Map);}catch(_){}
+  final preview=data.entries.where((e)=>e.value.toString().trim().isNotEmpty).take(4).map((e)=>e.key+': '+e.value.toString()).join(' · ');
+  return Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.straighten)),title:Text(customerName+' · '+(record['garment']??'Garment').toString()),subtitle:Text(dateText(record['created'])+' · '+(record['unit']??'Inches').toString()+'\n'+preview,maxLines:3,overflow:TextOverflow.ellipsis),isThreeLine:true,trailing:IconButton(tooltip:'Edit measurement',onPressed:onEdit,icon:const Icon(Icons.edit_outlined)),onTap:onEdit));
+ }
+}
+class MeasurementEditor extends StatefulWidget{
+ final int? recordId;final int? customerId;
+ const MeasurementEditor({super.key,this.recordId,this.customerId});
+ @override State<MeasurementEditor> createState()=>_MeasurementEditorState();
+}
+class _MeasurementEditorState extends State<MeasurementEditor>{
+ List<Map<String,Object?>> customers=[],types=[],fields=[];int? customerId;String garment='',unit='Inches';
+ final notes=TextEditingController();final Map<String,TextEditingController> values={};bool loading=true;
+ @override void initState(){super.initState();_init();}
+ @override void dispose(){for(final v in values.values){v.dispose();}notes.dispose();super.dispose();}
+ Future<void> _init()async{
+  customers=await AppDb.instance.rows('customers');types=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
+  if(types.isEmpty){for(final n in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']){await AppDb.instance.add('garment_types',{'name':n});}types=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');}
+  Map<String,dynamic> saved={};
+  if(widget.recordId!=null){final found=await AppDb.instance.db.query('measurements',where:'id=?',whereArgs:[widget.recordId]);if(found.isNotEmpty){final r=found.first;customerId=r['customer_id'] as int?;garment=(r['garment']??'').toString();unit=(r['unit']??'Inches').toString();try{saved=Map<String,dynamic>.from(jsonDecode((r['data']??'{}').toString()) as Map);}catch(_){}}}
+  else{customerId=widget.customerId;if(types.isNotEmpty)garment=types.first['name'].toString();}
+  await _loadFields(saved);if(mounted)setState(()=>loading=false);
+ }
+ Future<void> _loadFields([Map<String,dynamic>? saved])async{
+  for(final x in values.values){x.dispose();}values.clear();
+  fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');
+  if(fields.isEmpty&&garment.isNotEmpty){final defs=defaultMeasurementFields(garment);for(var i=0;i<defs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':garment,'name':defs[i],'position':i});}fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');}
+  for(final f in fields){final n=f['name'].toString();values[n]=TextEditingController(text:saved?[n]?.toString()??'':'');}
+  notes.text=saved?['Notes']?.toString()??'':'';if(mounted)setState((){});
+ }
+ Future<void> _save()async{
+  if(customerId==null){await notifyUser(context,'Please select a customer.');return;}
+  if(garment.trim().isEmpty){await notifyUser(context,'Please select a garment.');return;}
+  final data=<String,String>{for(final e in values.entries)e.key:e.value.text.trim(),'Notes':notes.text.trim()};
+  if(data.values.every((v)=>v.isEmpty)){await notifyUser(context,'Enter at least one measurement or note.');return;}
+  final row={'customer_id':customerId,'garment':garment,'unit':unit,'data':jsonEncode(data),'created':DateTime.now().toIso8601String()};
+  if(widget.recordId==null){await AppDb.instance.add('measurements',row);}else{await AppDb.instance.db.update('measurements',row,where:'id=?',whereArgs:[widget.recordId]);}
+  if(mounted){await notifyUser(context,widget.recordId==null?'Measurement saved.':'Measurement updated.');if(mounted)Navigator.pop(context);}
+ }
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.recordId==null?'Create new measurement':'Edit measurement')),
+  body:loading?const Center(child:CircularProgressIndicator()):ListView(padding:const EdgeInsets.all(16),children:[
+   DropdownButtonFormField<int>(value:customers.any((x)=>x['id']==customerId)?customerId:null,decoration:const InputDecoration(labelText:'Customer'),items:customers.map((x)=>DropdownMenuItem<int>(value:x['id'] as int,child:Text((x['customer_code']??'').toString()+' · '+x['name'].toString()))).toList(),onChanged:(v)=>setState(()=>customerId=v)),
+   const SizedBox(height:10),
+   DropdownButtonFormField<String>(value:types.any((x)=>x['name']==garment)?garment:null,decoration:const InputDecoration(labelText:'Garment / suit'),items:types.map((x)=>DropdownMenuItem<String>(value:x['name'].toString(),child:Text(x['name'].toString()))).toList(),onChanged:(v)async{if(v!=null){garment=v;await _loadFields();}}),
+   const SizedBox(height:10),
+   DropdownButtonFormField<String>(value:unit,decoration:const InputDecoration(labelText:'Unit'),items:const [DropdownMenuItem(value:'Inches',child:Text('Inches')),DropdownMenuItem(value:'Centimeters',child:Text('Centimeters'))],onChanged:(v)=>setState(()=>unit=v??'Inches')),
+   const SizedBox(height:12),const Text('Measurements',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+   ...fields.map((f){final n=f['name'].toString();return Padding(padding:const EdgeInsets.only(top:9),child:TextField(controller:values[n],keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:InputDecoration(labelText:n,suffixText:unit=='Inches'?'in':'cm')));}),
+   const SizedBox(height:10),TextField(controller:notes,maxLines:3,decoration:const InputDecoration(labelText:'Notes / stitching instructions')),
+   const SizedBox(height:18),FilledButton.icon(onPressed:_save,icon:const Icon(Icons.save),label:const Text('Save measurement'))
+  ]));
 }
 
 class MeasurementFieldsPage extends StatefulWidget {
