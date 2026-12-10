@@ -653,10 +653,10 @@ class _ReportsPageState extends State<ReportsPage>{
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Reports')),body:ListView(padding:const EdgeInsets.all(16),children:[
     stat('Order value',money(value),Icons.receipt,violet),
-    const SizedBox(height:8),stat('Payments','PKR '+fmt.format(paid),Icons.payments,Colors.green),
+    const SizedBox(height:8),stat('Payments',money(paid),Icons.payments,Colors.green),
     const SizedBox(height:8),stat('Outstanding',money(balance),Icons.account_balance_wallet,Colors.orange),
-    const SizedBox(height:8),stat('Expenses','PKR '+fmt.format(spent),Icons.money_off,Colors.red),
-    const SizedBox(height:8),stat('Cash movement','PKR '+fmt.format(paid-spent),Icons.analytics,navy),
+    const SizedBox(height:8),stat('Expenses',money(spent),Icons.money_off,Colors.red),
+    const SizedBox(height:8),stat('Cash movement',money(paid-spent),Icons.analytics,navy),
     ListTile(title:const Text('All orders'),trailing:Text(count.toString())),
     ListTile(title:const Text('Delivered'),trailing:Text(delivered.toString())),
   ]));
@@ -728,7 +728,8 @@ class _SettingsPageState extends State<SettingsPage>{
     DropdownButtonFormField<String>(value:theme,decoration:const InputDecoration(labelText:'Appearance'),items:['Light','Dark'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>setState(()=>theme=v??'Light')),
     const SizedBox(height:8),
     FilledButton(onPressed:()async{
-      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency,'language':language,'theme':theme,'board_text':'','board_image':'','board_size':'20','board_color':'4280151730','board_text_color':'4294967295'};
+      final values={'shop':shop.text,'phone':phone.text,'address':address.text,'currency':currency,'language':language,'theme':theme,'currency':currency,'language':language,'theme':theme};
+      await AppDb.instance.db.delete('settings',where:'key IN (?,?,?,?,?)',whereArgs:['board_text','board_image','board_size','board_color','board_text_color']);
       for(final e in values.entries){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}
       appCurrency=currency; appLanguage=language; appThemeMode.value=theme=='Dark'?ThemeMode.dark:ThemeMode.light;
       if(mounted) { await notifyUser(c,'Settings saved successfully.'); setState((){}); }
