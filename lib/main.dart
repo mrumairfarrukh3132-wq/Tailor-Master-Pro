@@ -74,40 +74,66 @@ Widget stat(String title, String value, IconData icon, Color color) => Container
   ]),
 );
 
-String makeReceipt(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) {
-  final shop = settings['shop']?.isNotEmpty == true ? settings['shop']! : 'Tailor Master Pro';
-  final customerName = customer?['name']?.toString() ?? 'Walk-in customer';
-  final customerCode = customer?['customer_code']?.toString() ?? '—';
-  return [
-    shop,
-    settings['address'] ?? '',
-    settings['phone'] ?? '',
-    '--------------------------------',
-    'RECEIPT / ORDER SLIP',
-    'Order ID: ${order['number']}',
-    'Date: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
-    'Customer ID: $customerCode',
-    'Customer: $customerName',
-    'Phone: ${customer?['phone'] ?? '—'}',
-    '--------------------------------',
-    'Item: ${order['item']}',
-    'Category: ${order['category']}',
-    'Quantity: ${order['qty']}',
-    'Delivery: ${dateText(order['delivery'])}',
-    'Status: ${order['status']}',
-    'Total: PKR ${fmt.format(order['total'])}',
-    'Advance: PKR ${fmt.format(order['advance'])}',
-    'Balance: PKR ${fmt.format(order['balance'])}',
-    'Notes: ${order['notes'] ?? ''}',
-    '--------------------------------',
-    'Thank you for your business!'
-  ].where((line)=>line.isNotEmpty).join('\\n');
-}
-Future<File> saveReceipt(String content, String orderNumber) async {
+Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) async {
+  const width = 576.0;
+  const pad = 28.0;
+  final shop = (settings['shop']?.trim().isNotEmpty == true) ? settings['shop']!.trim() : 'TAILOR MASTER PRO';
+  final lines = <String>[
+    shop.toUpperCase(),
+    if ((settings['address'] ?? '').trim().isNotEmpty) settings['address']!.trim(),
+    if ((settings['phone'] ?? '').trim().isNotEmpty) 'Phone: ' + settings['phone']!.trim(),
+    '================================================',
+    '                 RECEIPT / ORDER SLIP',
+    '------------------------------------------------',
+    'ORDER ID: ${order['number']}',
+    'DATE: ' + DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()),
+    'CUSTOMER ID: ${customer?['customer_code'] ?? 'WALK-IN'}',
+    'CUSTOMER: ${customer?['name'] ?? 'Walk-in customer'}',
+    'PHONE: ${customer?['phone'] ?? '—'}',
+    '------------------------------------------------',
+    'ITEM: ${order['item']}',
+    'CATEGORY: ${order['category']}',
+    'QUANTITY: ${order['qty']}',
+    'DELIVERY: ' + dateText(order['delivery']),
+    'STATUS: ${order['status']}',
+    '------------------------------------------------',
+    'TOTAL:       PKR ' + fmt.format(order['total']),
+    'ADVANCE:     PKR ' + fmt.format(order['advance']),
+    'BALANCE DUE: PKR ' + fmt.format(order['balance']),
+    if ((order['notes'] ?? '').toString().trim().isNotEmpty) 'NOTES: ${order['notes']}',
+    '------------------------------------------------',
+    '          THANK YOU FOR YOUR BUSINESS!',
+    '              Please visit again.',
+  ];
+  final painters = <TextPainter>[];
+  var height = 24.0;
+  for (var i = 0; i < lines.length; i++) {
+    final style = (i == 0 || i == 4 || i >= lines.length - 2)
+        ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
+        : const TextStyle(fontSize: 22, color: Colors.black, fontFamily: 'monospace');
+    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: TextDirection.ltr)
+      ..layout(maxWidth: width - pad * 2);
+    painters.add(painter);
+    height += painter.height + 12;
+  }
+  height += 28;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawColor(Colors.white, BlendMode.src);
+  var y = 22.0;
+  for (final painter in painters) {
+    painter.paint(canvas, Offset(pad, y));
+    y += painter.height + 12;
+  }
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width.toInt(), height.ceil());
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
   final dir = await getApplicationDocumentsDirectory();
-  final safe = orderNumber.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-  final file = File(p.join(dir.path,'Receipt_$safe.txt'));
-  return file.writeAsString(content);
+  final safe = (order['number'] ?? 'receipt').toString().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  final file = File(p.join(dir.path, 'Receipt_' + safe + '.png'));
+  await file.writeAsBytes(bytes!.buffer.asUint8List(), flush: true);
+  return file;
 }
 
 class TailorApp extends StatelessWidget {
@@ -361,13 +387,17 @@ class _OrderFormState extends State<OrderForm> {
       }
       final settingsRows = await AppDb.instance.rows('settings');
       final settings = {for (final row in settingsRows) row['key'].toString():row['value']?.toString() ?? ''};
-      final receipt = makeReceipt(order, customer, settings);
+      final receiptFile = await createReceiptImage(order, customer, settings);
       await showDialog<void>(context:context, builder:(dc)=>AlertDialog(
-        title:const Text('Order created successfully'),
-        content:Text('Order ${order['number']} saved. Receipt is ready.'),
+        title:const Row(children:[Icon(Icons.check_circle,color:Color(0xFF18794E)),SizedBox(width:8),Expanded(child:Text('Order saved successfully'))]),
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('Order ' + order['number'].toString() + ' · Thermal receipt preview'),
+          const SizedBox(height:12),
+          ConstrainedBox(constraints:const BoxConstraints(maxHeight:360),child:InteractiveViewer(child:Image.file(receiptFile,fit:BoxFit.contain))),
+        ]),
         actions:[
-          TextButton(onPressed:() async { final file=await saveReceipt(receipt, order['number'].toString()); if (dc.mounted) Navigator.pop(dc); if (mounted) await notifyUser(context,'Receipt saved to app documents: ${file.path}'); },child:const Text('Save receipt')),
-          FilledButton.icon(onPressed:() async { await Share.share(receipt,subject:'Receipt ${order['number']}'); if (dc.mounted) Navigator.pop(dc); },icon:const Icon(Icons.chat),label:const Text('Share / WhatsApp')),
+          TextButton.icon(onPressed:() async { if (dc.mounted) Navigator.pop(dc); if (mounted) await notifyUser(context,'Receipt image saved successfully.'); },icon:const Icon(Icons.save_alt),label:const Text('Saved')),
+          FilledButton.icon(onPressed:() async { await Share.shareXFiles([XFile(receiptFile.path)],text:'Receipt ' + order['number'].toString()); if (dc.mounted) Navigator.pop(dc); },icon:const Icon(Icons.share),label:const Text('Share receipt')),
           TextButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done')),
         ],
       ));
