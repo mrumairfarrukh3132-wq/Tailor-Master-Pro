@@ -183,7 +183,7 @@ class Dashboard extends StatefulWidget {
 class _DashboardState extends State<Dashboard> {
   int orders = 0, pending = 0, customers = 0, lowStock = 0;
   double paid = 0, expenses = 0, balance = 0;
-  String boardText = '', boardImage = '';
+  String boardText = '', boardImage = '', shopLogo = '';
   double boardSize = 20;
   int boardColor = 0xFF1976D2;
   int boardTextColor = 0xFFFFFFFF;
@@ -204,6 +204,7 @@ class _DashboardState extends State<Dashboard> {
       customers = cs.length;
       lowStock = ss.where((r) => (r['qty'] as num) <= (r['min_qty'] as num)).length;
       paid = p; expenses = e;
+      shopLogo = settings['logo_path'] ?? '';
       boardText = settings['board_text'] ?? '';
       boardImage = settings['board_image'] ?? '';
       boardSize = double.tryParse(settings['board_size'] ?? '') ?? 20;
@@ -218,21 +219,22 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext c) => RefreshIndicator(
     onRefresh: load,
     child: ListView(children: [
-      Container(
-        padding: const EdgeInsets.all(22),
-        decoration: const BoxDecoration(color: navy,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(24))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('TAILOR MASTER PRO', style: TextStyle(color: gold, fontWeight: FontWeight.bold, letterSpacing: 1.2)),
-          const SizedBox(height: 10),
-          const Text('Your tailoring shop.\nOne smart workspace.',
-            style: TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text(DateFormat('EEEE, dd MMM yyyy').format(DateTime.now()), style: const TextStyle(color: Colors.white70)),
-          const SizedBox(height: 14),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+        child: Row(children: [
+          Container(width: 58, height: 58, decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)),
+            clipBehavior: Clip.antiAlias,
+            child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
+              ? Image.file(File(shopLogo), fit: BoxFit.contain)
+              : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 23, fontWeight: FontWeight.bold, fontFamily: 'serif')))),
+          const SizedBox(width: 12),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('TAILOR MASTER PRO', style: TextStyle(color: navy, fontWeight: FontWeight.bold, letterSpacing: 1)),
+            Text('Your tailoring workspace', style: TextStyle(color: Colors.black54, fontSize: 12)),
+          ])),
           FilledButton.icon(
             onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
-            icon: const Icon(Icons.add), label: const Text('Create new order')),
+            icon: const Icon(Icons.add, size: 18), label: const Text('New order')),
         ]),
       ),
       if (boardText.trim().isNotEmpty || (boardImage.isNotEmpty && File(boardImage).existsSync()))
