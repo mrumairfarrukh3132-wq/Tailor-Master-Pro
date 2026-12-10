@@ -251,7 +251,6 @@ class _ClockPanelState extends State<ClockPanel>{
  Container(width:1,height:82,color:Colors.white24),const SizedBox(width:12),
  Expanded(child:Column(children:[const Text('ANALOG',style:TextStyle(color:Colors.white70,fontSize:10)),const SizedBox(height:4),SizedBox(width:84,height:84,child:CustomPaint(painter:AnalogClockPainter(now,col)))]))
  ])]));});
- }
 }
 class AnalogClockPainter extends CustomPainter{
  final DateTime time;final Color color;AnalogClockPainter(this.time,this.color);
