@@ -550,19 +550,3 @@ class _SettingsPageState extends State<SettingsPage>{
     },child:const Text('Save settings')),
   ]));
 }
-
-class MorePage extends StatelessWidget{
-  const MorePage({super.key});
-  Widget link(BuildContext c,String label,IconData icon,Widget page)=>ListTile(
-    leading:Icon(icon,color:violet),title:Text(label),trailing:const Icon(Icons.chevron_right),
-    onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>page)));
-  @override
-  Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Business tools')),body:ListView(children:[
-    link(c,'Design recipes',Icons.design_services,const GenericPage(table:'designs',title:'Design recipes')),
-    link(c,'Worker records',Icons.engineering,const GenericPage(table:'workers',title:'Workers')),
-    link(c,'Payments and expenses',Icons.account_balance,const AccountsPage()),
-    link(c,'Reports',Icons.bar_chart,const ReportsPage()),
-    link(c,'Backup',Icons.backup,const BackupPage()),
-    link(c,'Shop settings',Icons.settings,const SettingsPage()),
-  ]));
-}
