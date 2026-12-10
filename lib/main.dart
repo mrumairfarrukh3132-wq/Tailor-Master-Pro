@@ -128,7 +128,7 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     final style = (i == 0 || i == 4 || i >= lines.length - 2)
         ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
         : const TextStyle(fontSize: 22, color: Colors.black, fontFamily: 'monospace');
-    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.ui.TextDirection.ltr)
+    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr)
       ..layout(maxWidth: width - pad * 2);
     painters.add(painter);
     height += painter.height + 12;
