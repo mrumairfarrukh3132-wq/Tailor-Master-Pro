@@ -25,7 +25,7 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 2,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 3,
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT)');
         await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
@@ -42,8 +42,16 @@ class AppDb {
         if (oldVersion < 2) {
           await d.execute('ALTER TABLE customers ADD COLUMN customer_code TEXT');
           await d.execute('ALTER TABLE orders ADD COLUMN customer_id INTEGER');
-          final cs = await d.query('customers', columns: ['id']);
-          for (final row in cs) { final id = row['id'] as int; await d.update('customers', {'customer_code':'CUS-\${id.toString().padLeft(5,"0")}'}, where:'id=?', whereArgs:[id]); }
+        }
+        if (oldVersion < 3) {
+          final cs = await d.query('customers', columns: ['id','customer_code']);
+          for (final row in cs) {
+            final id = row['id'] as int;
+            final code = (row['customer_code'] ?? '').toString();
+            if (code.isEmpty || code.contains('${id.toString()}') || code.contains(r'\${')) {
+              await d.update('customers', {'customer_code':'CUS-' + id.toString().padLeft(5,'0')}, where:'id=?', whereArgs:[id]);
+            }
+          }
         }
       });
   }
@@ -219,6 +227,18 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext c) => RefreshIndicator(
     onRefresh: load,
     child: ListView(children: [
+      if (boardText.trim().isNotEmpty || (boardImage.isNotEmpty && File(boardImage).existsSync()))
+        Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Container(
+          width: double.infinity, padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Color(boardColor), borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Color(boardTextColor), fontSize: boardSize, fontWeight: FontWeight.w600)),
+            if (boardImage.isNotEmpty && File(boardImage).existsSync()) ...[
+              if (boardText.trim().isNotEmpty) const SizedBox(height: 10),
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(boardImage), width: double.infinity, height: 170, fit: BoxFit.cover)),
+            ],
+          ]),
+        )),
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
         child: Row(children: [
@@ -237,18 +257,6 @@ class _DashboardState extends State<Dashboard> {
             icon: const Icon(Icons.add, size: 18), label: const Text('New order')),
         ]),
       ),
-      if (boardText.trim().isNotEmpty || (boardImage.isNotEmpty && File(boardImage).existsSync()))
-        Padding(padding: const EdgeInsets.fromLTRB(14, 14, 14, 0), child: Container(
-          width: double.infinity, padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Color(boardColor), borderRadius: BorderRadius.circular(16)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (boardText.trim().isNotEmpty) Text(boardText, style: TextStyle(color: Color(boardTextColor), fontSize: boardSize, fontWeight: FontWeight.w600)),
-            if (boardImage.isNotEmpty && File(boardImage).existsSync()) ...[
-              if (boardText.trim().isNotEmpty) const SizedBox(height: 10),
-              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(boardImage), width: double.infinity, height: 170, fit: BoxFit.cover)),
-            ],
-          ]),
-        )),
       if (loading) const LinearProgressIndicator()
       else Padding(
         padding: const EdgeInsets.all(14),
