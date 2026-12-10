@@ -199,11 +199,32 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     painters.add(painter);
     height += painter.height + 12;
   }
-  height += 28;
+  final logoPath = (settings['logo_path'] ?? '').trim();
+  ui.Image? logoImage;
+  if (logoPath.isNotEmpty && await File(logoPath).exists()) {
+    try {
+      final codec = await ui.instantiateImageCodec(await File(logoPath).readAsBytes(), targetWidth: 220);
+      final frame = await codec.getNextFrame();
+      logoImage = frame.image;
+      codec.dispose();
+    } catch (_) {}
+  }
+  const logoBoxHeight = 104.0;
+  height += 28 + (logoImage == null ? 0 : logoBoxHeight);
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
   canvas.drawColor(Colors.white, BlendMode.src);
   var y = 22.0;
+  if (logoImage != null) {
+    final iw = logoImage.width.toDouble(), ih = logoImage.height.toDouble();
+    final scale = math.min(190.0 / iw, 84.0 / ih);
+    final dw = iw * scale, dh = ih * scale;
+    canvas.drawImageRect(logoImage, Rect.fromLTWH(0, 0, iw, ih),
+      Rect.fromLTWH((width - dw) / 2, y, dw, dh),
+      Paint()..filterQuality = FilterQuality.high);
+    y += logoBoxHeight;
+    logoImage.dispose();
+  }
   for (final painter in painters) {
     painter.paint(canvas, Offset(pad, y));
     y += painter.height + 12;
