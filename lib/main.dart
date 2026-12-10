@@ -277,7 +277,7 @@ class _OrderFormState extends State<OrderForm> {
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('New order')),
     body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (customers.isNotEmpty) DropdownButtonFormField<int>(value:customerId, decoration:const InputDecoration(labelText:'Select customer (Customer ID)'), items:customers.map((r)=>DropdownMenuItem<int>(value:r['id'] as int,child:Text('\${r['customer_code'] ?? 'CUS-\${r['id']}'} · \${r['name']}'))).toList(), onChanged:(v)=>setState(()=>customerId=v)),
+      if (customers.isNotEmpty) DropdownButtonFormField<int>(value:customerId, decoration:const InputDecoration(labelText:'Select customer (Customer ID)'), items:customers.map((r)=>DropdownMenuItem<int>(value:r['id'] as int,child:Text("${r['customer_code'] ?? 'CUS-${r['id']}'} · ${r['name']}"))).toList(), onChanged:(v)=>setState(()=>customerId=v)),
       if (customers.isEmpty) const Padding(padding:EdgeInsets.only(bottom:8),child:Text('No customers saved yet. Add a customer first to link this order.')),
       field('Garment / item',item),
       DropdownButtonFormField<String>(
@@ -375,7 +375,7 @@ class _CustomersPageState extends State<CustomersPage> {
           onChanged: (v) => setState(() => search = v))),
         Expanded(child: visible.isEmpty ? empty('No customers found.') : ListView(
           children: visible.map((r) => Card(child: ListTile(
-            title: Text('\${r['customer_code'] ?? 'CUS-\${r['id']}'} · \${r['name']}'), subtitle: Text((r['phone']??'No phone').toString()),
+            title: Text("${r['customer_code'] ?? 'CUS-${r['id']}'} · ${r['name']}"), subtitle: Text((r['phone']??'No phone').toString()),
             onTap: () => Navigator.push(c,MaterialPageRoute(builder: (_) => CustomerProfile(customer:r))),
           ))).toList(),
         )),
