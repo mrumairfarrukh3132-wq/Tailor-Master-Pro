@@ -584,6 +584,7 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
   List<Map<String,Object?>> customers=[];
   List<Map<String,Object?>> fields=[];
   List<Map<String,Object?>> history=[];
+  List<Map<String,Object?>> garmentTypes=[];
   int? customerId;
   String unit='Inches';
   final garment=TextEditingController();
@@ -594,6 +595,13 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
   Future<void> _load()async{
     customers=await AppDb.instance.rows('customers');
     fields=await AppDb.instance.db.query('measurement_fields',orderBy:'position ASC,id ASC');
+    garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
+    if(garmentTypes.isEmpty){
+      for(final name in ['Shalwar Kameez','Kurta','Pajama','Coat','Waistcoat','Shalwar','Kameez','Trouser','Sherwani','Blouse','Dress','Uniform','Alteration']){
+        await AppDb.instance.add('garment_types',{'name':name});
+      }
+      garmentTypes=await AppDb.instance.db.query('garment_types',orderBy:'name COLLATE NOCASE');
+    }
     if(fields.isEmpty){
       for(final name in ['Galla','Seena','Kamar','Hip','Lambai','Shana','Bazoo','Teera','Cuff','Daman','Ghera','Patti']){await AppDb.instance.add('measurement_fields',{'name':name,'position':0});}
       fields=await AppDb.instance.db.query('measurement_fields',orderBy:'position ASC,id ASC');
@@ -643,7 +651,12 @@ class _MeasurementsPageState extends State<MeasurementsPage>{
         const SizedBox(width:8),IconButton.filled(onPressed:_quickAddCustomer,tooltip:'Add customer here',icon:const Icon(Icons.person_add)),
       ]),
       const SizedBox(height:10),
-      TextField(controller:garment,decoration:const InputDecoration(labelText:'Garment / suit name',hintText:'e.g. Shalwar Kameez')),
+      DropdownButtonFormField<String>(
+        value:garmentTypes.any((x)=>x['name']==garment.text)?garment.text:null,
+        decoration:const InputDecoration(labelText:'Garment / suit name'),
+        items:garmentTypes.map((x)=>DropdownMenuItem<String>(value:x['name'].toString(),child:Text(x['name'].toString()))).toList(),
+        onChanged:(v){if(v!=null)setState(()=>garment.text=v);},
+      ),
       const SizedBox(height:8),
       DropdownButtonFormField<String>(value:unit,decoration:const InputDecoration(labelText:'Measurement unit'),items:const [DropdownMenuItem(value:'Inches',child:Text('Inches')),DropdownMenuItem(value:'Centimeters',child:Text('Centimeters'))],onChanged:(v)=>setState(()=>unit=v??'Inches')),
       const SizedBox(height:8),
