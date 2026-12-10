@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -25,8 +26,8 @@ class AppDb {
     final root = await getDatabasesPath();
     db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 1,
       onCreate: (d, v) async {
-        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT)');
-        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT)');
+        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
         await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
         await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
         await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT)');
@@ -35,6 +36,14 @@ class AppDb {
         await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL)');
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)');
         await d.insert('settings', {'key':'shop','value':'Tailor Master Pro'});
+      },
+      onUpgrade: (d, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await d.execute('ALTER TABLE customers ADD COLUMN customer_code TEXT');
+          await d.execute('ALTER TABLE orders ADD COLUMN customer_id INTEGER');
+          final cs = await d.query('customers', columns: ['id']);
+          for (final row in cs) { final id = row['id'] as int; await d.update('customers', {'customer_code':'CUS-\${id.toString().padLeft(5,"0")}'}, where:'id=?', whereArgs:[id]); }
+        }
       });
   }
   Future<List<Map<String,Object?>>> rows(String table) =>
@@ -63,6 +72,42 @@ Widget stat(String title, String value, IconData icon, Color color) => Container
     Text(title, style: const TextStyle(fontSize: 12)),
   ]),
 );
+
+String makeReceipt(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) {
+  final shop = settings['shop']?.isNotEmpty == true ? settings['shop']! : 'Tailor Master Pro';
+  final customerName = customer?['name']?.toString() ?? 'Walk-in customer';
+  final customerCode = customer?['customer_code']?.toString() ?? '—';
+  return [
+    shop,
+    settings['address'] ?? '',
+    settings['phone'] ?? '',
+    '--------------------------------',
+    'RECEIPT / ORDER SLIP',
+    'Order ID: ${order['number']}',
+    'Date: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
+    'Customer ID: $customerCode',
+    'Customer: $customerName',
+    'Phone: ${customer?['phone'] ?? '—'}',
+    '--------------------------------',
+    'Item: ${order['item']}',
+    'Category: ${order['category']}',
+    'Quantity: ${order['qty']}',
+    'Delivery: ${dateText(order['delivery'])}',
+    'Status: ${order['status']}',
+    'Total: PKR ${fmt.format(order['total'])}',
+    'Advance: PKR ${fmt.format(order['advance'])}',
+    'Balance: PKR ${fmt.format(order['balance'])}',
+    'Notes: ${order['notes'] ?? ''}',
+    '--------------------------------',
+    'Thank you for your business!'
+  ].where((line)=>line.isNotEmpty).join('\\n');
+}
+Future<File> saveReceipt(String content, String orderNumber) async {
+  final dir = await getApplicationDocumentsDirectory();
+  final safe = orderNumber.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  final file = File(p.join(dir.path,'Receipt_$safe.txt'));
+  return file.writeAsString(content);
+}
 
 class TailorApp extends StatelessWidget {
   const TailorApp({super.key});
@@ -218,6 +263,10 @@ class _OrderFormState extends State<OrderForm> {
   final notes = TextEditingController();
   String category = 'Men';
   String status = 'New';
+  int? customerId;
+  List<Map<String,Object?>> customers = [];
+  @override void initState() { super.initState(); _loadCustomers(); }
+  Future<void> _loadCustomers() async { customers = await AppDb.instance.rows('customers'); if (mounted) setState(() {}); }
   DateTime due = DateTime.now().add(const Duration(days:7));
   double get total => (double.tryParse(charge.text) ?? 0) * (int.tryParse(qty.text) ?? 1);
   Widget field(String label, TextEditingController c) => Padding(
@@ -228,6 +277,8 @@ class _OrderFormState extends State<OrderForm> {
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const Text('New order')),
     body: ListView(padding: const EdgeInsets.all(16), children: [
+      if (customers.isNotEmpty) DropdownButtonFormField<int>(value:customerId, decoration:const InputDecoration(labelText:'Select customer (Customer ID)'), items:customers.map((r)=>DropdownMenuItem<int>(value:r['id'] as int,child:Text('\${r['customer_code'] ?? 'CUS-\${r['id']}'} · \${r['name']}'))).toList(), onChanged:(v)=>setState(()=>customerId=v)),
+      if (customers.isEmpty) const Padding(padding:EdgeInsets.only(bottom:8),child:Text('No customers saved yet. Add a customer first to link this order.')),
       field('Garment / item',item),
       DropdownButtonFormField<String>(
         initialValue: category,
@@ -270,13 +321,34 @@ class _OrderFormState extends State<OrderForm> {
     final count = Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders')) ?? 0;
     await AppDb.instance.add('orders', {
       'number':'TMP-' + DateTime.now().year.toString() + '-' + (count+1).toString().padLeft(5,'0'),
-      'item':item.text,'category':category,'qty':q,'total':amount,'advance':a,
+      'customer_id':customerId,'item':item.text,'category':category,'qty':q,'total':amount,'advance':a,
       'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text,
     });
     if (a > 0) {
       await AppDb.instance.add('payments', {'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String()});
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      final orderId = Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT MAX(id) FROM orders')) ?? count+1;
+      final order = (await AppDb.instance.db.query('orders', where:'id=?', whereArgs:[orderId])).first;
+      Map<String,Object?>? customer;
+      if (customerId != null) {
+        final found = await AppDb.instance.db.query('customers', where:'id=?', whereArgs:[customerId]);
+        if (found.isNotEmpty) customer = found.first;
+      }
+      final settingsRows = await AppDb.instance.rows('settings');
+      final settings = {for (final row in settingsRows) row['key'].toString():row['value']?.toString() ?? ''};
+      final receipt = makeReceipt(order, customer, settings);
+      await showDialog<void>(context:context, builder:(dc)=>AlertDialog(
+        title:const Text('Order created successfully'),
+        content:Text('Order ${order['number']} saved. Receipt is ready.'),
+        actions:[
+          TextButton(onPressed:() async { final file=await saveReceipt(receipt, order['number'].toString()); if (dc.mounted) Navigator.pop(dc); if (mounted) await notifyUser(context,'Receipt saved to app documents: ${file.path}'); },child:const Text('Save receipt')),
+          FilledButton.icon(onPressed:() async { await Share.share(receipt,subject:'Receipt ${order['number']}'); if (dc.mounted) Navigator.pop(dc); },icon:const Icon(Icons.chat),label:const Text('Share / WhatsApp')),
+          TextButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done')),
+        ],
+      ));
+      if (mounted) Navigator.pop(context);
+    }
   }
 }
 
@@ -303,7 +375,7 @@ class _CustomersPageState extends State<CustomersPage> {
           onChanged: (v) => setState(() => search = v))),
         Expanded(child: visible.isEmpty ? empty('No customers found.') : ListView(
           children: visible.map((r) => Card(child: ListTile(
-            title: Text(r['name'].toString()), subtitle: Text((r['phone']??'No phone').toString()),
+            title: Text('\${r['customer_code'] ?? 'CUS-\${r['id']}'} · \${r['name']}'), subtitle: Text((r['phone']??'No phone').toString()),
             onTap: () => Navigator.push(c,MaterialPageRoute(builder: (_) => CustomerProfile(customer:r))),
           ))).toList(),
         )),
@@ -327,7 +399,8 @@ class _CustomerFormState extends State<CustomerForm> {
     field('Notes',notes),
     FilledButton(onPressed:()async{
       if(name.text.trim().isEmpty){await notifyUser(c,'Name is required.');return;}
-      await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text});
+      final id = await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text});
+      await AppDb.instance.db.update('customers', {'customer_code':'CUS-\${id.toString().padLeft(5,"0")}'}, where:'id=?', whereArgs:[id]);
       if(mounted)Navigator.pop(c);
     },child:const Text('Save customer')),
   ]));
@@ -530,16 +603,31 @@ class BackupPage extends StatelessWidget{
 class SettingsPage extends StatefulWidget{const SettingsPage({super.key});@override State<SettingsPage> createState()=>_SettingsPageState();}
 class _SettingsPageState extends State<SettingsPage>{
   final shop=TextEditingController(),phone=TextEditingController(),address=TextEditingController();
+  String? logoPath;
+  Future<void> pickLogo() async {
+    final picked = await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
+    if (picked == null) return;
+    final dir = await getApplicationDocumentsDirectory();
+    final ext = p.extension(picked.path).isEmpty ? '.jpg' : p.extension(picked.path);
+    final target = p.join(dir.path,'shop_logo$ext');
+    await File(picked.path).copy(target);
+    await AppDb.instance.db.insert('settings',{'key':'logo_path','value':target},conflictAlgorithm:ConflictAlgorithm.replace);
+    if (mounted) setState(()=>logoPath=target);
+  }
   Future<void> load()async{
     final rows=await AppDb.instance.rows('settings');
     final values={for(final row in rows)row['key']:row['value']};
     shop.text=(values['shop']??'Tailor Master Pro').toString();
     phone.text=(values['phone']??'').toString();
     address.text=(values['address']??'').toString();
+    logoPath=values['logo_path']?.toString();
+    if (mounted) setState(() {});
   }
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Shop settings')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    if (logoPath != null && File(logoPath!).existsSync()) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Image.file(File(logoPath!),height:110,fit:BoxFit.contain)),
+    OutlinedButton.icon(onPressed:pickLogo,icon:const Icon(Icons.image),label:const Text('Choose shop logo')),
     TextField(controller:shop,decoration:const InputDecoration(labelText:'Shop name')),
     TextField(controller:phone,decoration:const InputDecoration(labelText:'Phone / WhatsApp')),
     TextField(controller:address,decoration:const InputDecoration(labelText:'Address')),
