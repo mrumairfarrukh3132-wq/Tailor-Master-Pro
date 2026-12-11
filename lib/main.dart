@@ -720,33 +720,60 @@ class _DashboardState extends State<Dashboard> {
     child: ListView(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-        child: Row(children: [
-          Container(width: 58, height: 58, decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)),
-            clipBehavior: Clip.antiAlias,
-            child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
-              ? Image.file(File(shopLogo), fit: BoxFit.contain)
-              : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 23, fontWeight: FontWeight.bold, fontFamily: 'serif')))),
-          const SizedBox(width: 12),
-          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('TAILOR MASTER PRO', style: TextStyle(color: navy, fontWeight: FontWeight.bold, letterSpacing: 1)),
-            Text('Your tailoring workspace', style: TextStyle(color: Colors.black54, fontSize: 12)),
-          ])),
-          IconButton.filledTonal(
-            tooltip: 'Open Tailor AI',
-            onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AiAssistantPage())),
-            icon: const Icon(Icons.auto_awesome),
-          ),
-          const SizedBox(width: 5),
-          IconButton.filledTonal(
-            tooltip: 'Search and filter records',
-            onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
-            icon: const Icon(Icons.search),
-          ),
-          const SizedBox(width: 6),
-          FilledButton.icon(
-            onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
-            icon: const Icon(Icons.add, size: 18), label: const Text('New order')),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Container(
+                width: 54, height: 54,
+                decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)),
+                clipBehavior: Clip.antiAlias,
+                child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
+                    ? Image.file(File(shopLogo), fit: BoxFit.contain)
+                    : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'serif'))),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('TAILOR MASTER PRO', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: .4)),
+                    SizedBox(height: 3),
+                    Text('Your tailoring workspace', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.black54, fontSize: 11)),
+                  ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton.filledTonal(
+                  tooltip: 'Open Tailor AI',
+                  onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AiAssistantPage())),
+                  icon: const Icon(Icons.auto_awesome),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  tooltip: 'Search and filter records',
+                  onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
+                  icon: const Icon(Icons.search),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('New order', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
       const SizedBox(height:12),
       Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:ClockPanel()),
