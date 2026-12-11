@@ -20,6 +20,8 @@ jobs:
           cp pubspec.yaml /tmp/tailor_pubspec.yaml
       - name: Generate Android platform project
         run: flutter create --platforms=android --org com.tailormasterpro .
+      - name: Enable internet access for Gemini API
+        run: sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
       - name: Restore app source and package manifest
         run: |
           cp /tmp/tailor_main.dart lib/main.dart
