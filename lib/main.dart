@@ -69,9 +69,9 @@ class AppDb {
           final fs=defaultMeasurementFields(name);
           for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':name,'name':fs[i],'position':i});}
         }
-        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT,created TEXT,updated TEXT)');
+        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT,updated TEXT)');
         await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT,updated TEXT)');
-        await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT)');
+        await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)');
         await d.execute('CREATE TABLE audit_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,action TEXT,entity TEXT,entity_id INTEGER,actor TEXT,created TEXT,details TEXT)');
@@ -475,7 +475,7 @@ class _OrdersPageState extends State<OrdersPage> {
         onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:r))),
         trailing: Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Share receipt again',icon:const Icon(Icons.share),onPressed:()=>shareOrderReceipt(r)),PopupMenuButton<String>(
           onSelected: (v) async {
-            await AppDb.instance.db.update('orders', {'status':v,'updated':DateTime.now().toIso8601String()}, where:'id=?', whereArgs:[r['id']]);
+            await AppDb.instance.db.update('orders', {'status':v,'updated':DateTime.now().toIso8601String()}, where:'id=?', whereArgs:[r['id']]);await logAction('Status changed','Order',r['id'] as int,'New status: '+v);
             load();
           },
           itemBuilder: (_) => statuses.map((v) => PopupMenuItem(value:v, child:Text(v))).toList(),
@@ -573,9 +573,9 @@ class _OrderFormState extends State<OrderForm> {
     final amount=total;
     if(category.trim().isEmpty||q<1||amount<0||discountValue<0||discountValue>subtotal||a<0||a>amount){await notifyUser(context,'Select garment and check quantity, total and advance.');return;}
     final count=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders'))??0;
-    final newOrderId=await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
+    final newOrderId=await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
     await logAction('Created','Order',newOrderId,'Order booking created');
-     if(a>0)await AppDb.instance.add('payments',{'amount':a,'updated':DateTime.now().toIso8601String(),'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':newOrderId,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
+     if(a>0){final pid=await AppDb.instance.add('payments',{'amount':a,'updated':DateTime.now().toIso8601String(),'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':newOrderId,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});await logAction('Recorded','Payment',pid,'Order advance: '+money(a));}
     if(mounted){
       final orderId=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT MAX(id) FROM orders'))??count+1;
       final order=(await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId])).first;
