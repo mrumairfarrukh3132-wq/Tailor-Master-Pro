@@ -27,7 +27,8 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
           i = s.index(">", s.index("<manifest"))
-          p.write_text(s[:i+1] + '\n    <uses-permission android:name="android.permission.INTERNET"/>' + s[i+1:])
+          permissions = '\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>'
+          p.write_text(s[:i+1] + permissions + s[i+1:])
           PY
       - name: Restore app source and package manifest
         run: |
