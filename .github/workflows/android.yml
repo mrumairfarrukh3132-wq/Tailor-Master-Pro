@@ -21,7 +21,14 @@ jobs:
       - name: Generate Android platform project
         run: flutter create --platforms=android --org com.tailormasterpro .
       - name: Enable internet access for Gemini API
-        run: sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.INTERNET"/>' android/app/src/main/AndroidManifest.xml
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          i = s.index(">", s.index("<manifest"))
+          p.write_text(s[:i+1] + '\n    <uses-permission android:name="android.permission.INTERNET"/>' + s[i+1:])
+          PY
       - name: Restore app source and package manifest
         run: |
           cp /tmp/tailor_main.dart lib/main.dart
