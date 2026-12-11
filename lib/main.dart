@@ -645,6 +645,12 @@ class _DashboardState extends State<Dashboard> {
             Text('TAILOR MASTER PRO', style: TextStyle(color: navy, fontWeight: FontWeight.bold, letterSpacing: 1)),
             Text('Your tailoring workspace', style: TextStyle(color: Colors.black54, fontSize: 12)),
           ])),
+          IconButton.filledTonal(
+            tooltip: 'Search and filter records',
+            onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
+            icon: const Icon(Icons.search),
+          ),
+          const SizedBox(width: 6),
           FilledButton.icon(
             onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
             icon: const Icon(Icons.add, size: 18), label: const Text('New order')),
