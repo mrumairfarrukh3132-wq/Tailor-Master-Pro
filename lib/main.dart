@@ -720,108 +720,86 @@ class AnalogClockPainter extends CustomPainter{
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
-  @override State<Dashboard> createState() => _DashboardState();
+  @override State<Dashboard> createState()=>_DashboardState();
 }
-class _DashboardState extends State<Dashboard> {
-  int orders = 0, pending = 0, customers = 0, lowStock = 0;
-  double paid = 0, expenses = 0, balance = 0;
-  String shopLogo = '';
-  bool loading = true;
-  Future<void> load() async {
-    final db = AppDb.instance;
-    final os = await db.rows('orders');
-    final cs = await db.rows('customers');
-    final ss = await db.rows('stock');
-    final p = await db.sum('payments');
-    final e = await db.sum('expenses');
-    final settingRows = await db.rows('settings');
-    final settings = {for (final row in settingRows) row['key'].toString(): row['value']?.toString() ?? ''};
-    if (!mounted) return;
-    setState(() {
-      orders = os.length;
-      pending = os.where((r) => !['Delivered','Cancelled'].contains(r['status'])).length;
-      customers = cs.length;
-      lowStock = ss.where((r) => (r['qty'] as num) <= (r['min_qty'] as num)).length;
-      paid = p; expenses = e;
-      shopLogo = settings['logo_path'] ?? '';
-      balance = os.fold<double>(0, (a,r) => a + (r['balance'] as num).toDouble());
-      loading = false;
+class _DashboardState extends State<Dashboard>{
+  int orders=0,pending=0,customers=0,lowStock=0;
+  double paid=0,expenses=0,balance=0;
+  String shopLogo='',shopName='Tailor Master Pro';
+  bool loading=true;
+  Future<void> load()async{
+    final db=AppDb.instance;
+    final os=await db.rows('orders'),cs=await db.rows('customers'),ss=await db.rows('stock');
+    final p=await db.sum('payments'),e=await db.sum('expenses');
+    final sr=await db.rows('settings');
+    final settings={for(final r in sr)r['key'].toString():r['value']?.toString()??''};
+    if(!mounted)return;
+    setState((){
+      orders=os.length;
+      pending=os.where((r)=>!['Delivered','Cancelled','Completed'].contains(r['status'])).length;
+      customers=cs.length;
+      lowStock=ss.where((r)=>(r['qty'] as num)<=((r['min_qty'] as num?)??0)).length;
+      paid=p;expenses=e;shopLogo=settings['logo_path']??'';
+      shopName=(settings['shop']??'Tailor Master Pro').trim();
+      balance=os.fold<double>(0,(a,r)=>a+((r['balance'] as num?)?.toDouble()??0));
+      loading=false;
     });
   }
-  @override void initState() { super.initState(); load(); }
-  @override
-  Widget build(BuildContext c) => RefreshIndicator(
-    onRefresh: load,
-    child: ListView(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Container(
-                  width: 48, height: 48,
-                  decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(13)),
-                  clipBehavior: Clip.antiAlias,
-                  child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
-                      ? Image.file(File(shopLogo), fit: BoxFit.contain)
-                      : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 21, fontWeight: FontWeight.bold, fontFamily: 'serif'))),
-                ),
-                const Spacer(),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Open Tailor AI',
-                  onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AiAssistantPage())),
-                  icon: const Icon(Icons.auto_awesome),
-                ),
-                const SizedBox(width: 3),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Search and filter records',
-                  onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
-                  icon: const Icon(Icons.search),
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
-                    icon: const Icon(Icons.add, size: 17),
-                    label: const Text('New order', maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height:12),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:14),child:ClockPanel()),
-      if (loading) const LinearProgressIndicator()
-      else Padding(
-        padding: const EdgeInsets.all(14),
-        child: GridView.count(
-          shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-          crossAxisCount: 2, childAspectRatio: 1.6, crossAxisSpacing: 9, mainAxisSpacing: 9,
-          children: [
-            stat('Orders', orders.toString(), Icons.receipt, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
-            stat('Pending', pending.toString(), Icons.pending_actions, Colors.orange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage(pendingOnly:true)))),
-            stat('Customers', customers.toString(), Icons.people, violet, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomersPage()))),
-            stat('Low stock', lowStock.toString(), Icons.warning, Colors.red, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
-            stat('Payments', money(paid), Icons.payments, Colors.green, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
-            stat('Outstanding', money(balance), Icons.account_balance_wallet, Colors.deepOrange, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
-            stat('Expenses', money(expenses), Icons.money_off, Colors.blueGrey, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
-            stat('Cash movement', money(paid-expenses), Icons.analytics, navy, onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
-          ],
-        ),
-      ),
+  @override void initState(){super.initState();load();}
+  Widget metric(String title,String value,IconData icon,Color tint,VoidCallback tap){
+    return InkWell(onTap:tap,borderRadius:BorderRadius.circular(19),child:Container(
+      padding:const EdgeInsets.all(14),
+      decoration:BoxDecoration(color:Theme.of(context).cardColor,borderRadius:BorderRadius.circular(19),
+        border:Border.all(color:tint.withOpacity(.13)),
+        boxShadow:[BoxShadow(color:tint.withOpacity(.07),blurRadius:15,offset:const Offset(0,6))]),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[Container(width:36,height:36,decoration:BoxDecoration(color:tint.withOpacity(.12),borderRadius:BorderRadius.circular(12)),child:Icon(icon,color:tint,size:19)),const Spacer(),Icon(Icons.arrow_outward_rounded,color:tint.withOpacity(.6),size:15)]),
+        const SizedBox(height:12),Text(value,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800)),
+        const SizedBox(height:3),Text(title,style:TextStyle(fontSize:12,color:Theme.of(context).textTheme.bodySmall?.color,fontWeight:FontWeight.w600))
+      ])));
+  }
+  @override Widget build(BuildContext c)=>RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(14,12,14,24),children:[
+    Row(children:[
+      Container(width:48,height:48,decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(15),boxShadow:[BoxShadow(color:navy.withOpacity(.2),blurRadius:12,offset:const Offset(0,5))]),clipBehavior:Clip.antiAlias,
+        child:shopLogo.isNotEmpty&&File(shopLogo).existsSync()?Image.file(File(shopLogo),fit:BoxFit.contain):const Center(child:Text('TM',style:TextStyle(color:gold,fontSize:20,fontWeight:FontWeight.w900)))),
+      const SizedBox(width:11),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Welcome back',style:TextStyle(fontSize:11,color:Theme.of(c).textTheme.bodySmall?.color)),
+        Text(shopName,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),maxLines:1,overflow:TextOverflow.ellipsis)
+      ])),
+      IconButton.filledTonal(tooltip:'Tailor AI',onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AiAssistantPage())),icon:const Icon(Icons.auto_awesome_rounded)),
+      IconButton.filledTonal(tooltip:'Search',onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchPage())),icon:const Icon(Icons.search_rounded))
     ]),
-  );
+    const SizedBox(height:14),const ClockPanel(),const SizedBox(height:18),
+    Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(gradient:LinearGradient(colors:[appAccentColor.value,Color.lerp(appAccentColor.value,Colors.black,.28)!],begin:Alignment.topLeft,end:Alignment.bottomRight),borderRadius:BorderRadius.circular(23),boxShadow:[BoxShadow(color:appAccentColor.value.withOpacity(.22),blurRadius:18,offset:const Offset(0,8))]),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text("Let’s keep your shop moving",style:TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.w800)),
+      const SizedBox(height:5),const Text('Create a booking or manage your customers.',style:TextStyle(color:Colors.white70,fontSize:12)),
+      const SizedBox(height:14),Row(children:[
+        Expanded(child:FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:appAccentColor.value),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrderForm())).then((_)=>load()),icon:const Icon(Icons.add),label:const Text('New order'))),
+        const SizedBox(width:9),
+        Expanded(child:OutlinedButton.icon(style:OutlinedButton.styleFrom(foregroundColor:Colors.white,side:const BorderSide(color:Colors.white70)),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomerForm())).then((_)=>load()),icon:const Icon(Icons.person_add_alt_1),label:const Text('Add customer')))
+      ])
+    ])),
+    const SizedBox(height:19),Row(children:[const Expanded(child:Text('Shop overview',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800))),TextButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const ReportsPage())),child:const Text('View reports'))]),
+    const SizedBox(height:8),
+    if(loading)const Center(child:Padding(padding:EdgeInsets.all(28),child:CircularProgressIndicator()))
+    else GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.48,crossAxisSpacing:10,mainAxisSpacing:10,children:[
+      metric('Total orders',orders.toString(),Icons.receipt_long_rounded,violet,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+      metric('Pending orders',pending.toString(),Icons.pending_actions_rounded,Colors.orange,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage(pendingOnly:true)))),
+      metric('Customers',customers.toString(),Icons.people_alt_rounded,Colors.teal,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const CustomersPage()))),
+      metric('Low stock items',lowStock.toString(),Icons.inventory_2_rounded,Colors.red,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
+      metric('Payments received',money(paid),Icons.payments_rounded,Colors.green,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
+      metric('Outstanding',money(balance),Icons.account_balance_wallet_rounded,Colors.deepOrange,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const OrdersPage()))),
+      metric('Expenses',money(expenses),Icons.money_off_rounded,Colors.blueGrey,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage()))),
+      metric('Net cash movement',money(paid-expenses),Icons.trending_up_rounded,navy,()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AccountsPage())))
+    ]),
+    const SizedBox(height:18),const Text('Quick access',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),const SizedBox(height:8),
+    Wrap(spacing:8,runSpacing:8,children:[
+      ActionChip(avatar:const Icon(Icons.straighten,size:17),label:const Text('Measurements'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MeasurementsPage()))),
+      ActionChip(avatar:const Icon(Icons.inventory_2_outlined,size:17),label:const Text('Stock'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const StockPage()))),
+      ActionChip(avatar:const Icon(Icons.bar_chart_rounded,size:17),label:const Text('Reports'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const ReportsPage()))),
+      ActionChip(avatar:const Icon(Icons.backup_outlined,size:17),label:const Text('Backup'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const BackupPage())))
+    ])
+  ]));
 }
 
 class SearchPage extends StatefulWidget { const SearchPage({super.key}); @override State<SearchPage> createState()=>_SearchPageState(); }
