@@ -659,28 +659,40 @@ class _ClockPanelState extends State<ClockPanel>{
 class AnalogClockPainter extends CustomPainter{
  final DateTime time;final Color color;AnalogClockPainter(this.time,this.color);
  @override void paint(Canvas canvas,Size size){
- final c=Offset(size.width/2,size.height/2),r=size.width*.47;
- canvas.drawCircle(c,r,Paint()..color=Colors.white.withOpacity(.16)..maskFilter=const MaskFilter.blur(BlurStyle.normal,4));
- canvas.drawCircle(c,r,Paint()..shader=const LinearGradient(colors:[Color(0xFFFFFFFF),Color(0xFFE8EDF5)]).createShader(Rect.fromCircle(center:c,radius:r)));
- canvas.drawCircle(c,r,Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=3);
- canvas.drawCircle(c,r*.88,Paint()..color=color.withOpacity(.14)..style=PaintingStyle.stroke..strokeWidth=1);
- for(int i=0;i<60;i++){
-  final a=i*math.pi/30-math.pi/2,major=i%5==0;
-  final p1=Offset(c.dx+(r-(major?11:6))*math.cos(a),c.dy+(r-(major?11:6))*math.sin(a));
-  final p2=Offset(c.dx+(r-3)*math.cos(a),c.dy+(r-3)*math.sin(a));
-  canvas.drawLine(p1,p2,Paint()..color=color.withOpacity(major?1:.28)..strokeWidth=major?2.2:1..strokeCap=StrokeCap.round);
+  final c=Offset(size.width/2,size.height/2);
+  final r=math.min(size.width,size.height)*.49;
+  // Classic red-rimmed wall clock inspired by the supplied AJANTA reference.
+  canvas.drawCircle(c,r,Paint()..color=const Color(0xFFB91C2B)..maskFilter=const MaskFilter.blur(BlurStyle.normal,3));
+  canvas.drawCircle(c,r*.965,Paint()..color=const Color(0xFFE32636));
+  canvas.drawCircle(c,r*.875,Paint()..color=const Color(0xFFFFFFFF));
+  canvas.drawCircle(c,r*.875,Paint()..color=const Color(0xFFE5E7EB)..style=PaintingStyle.stroke..strokeWidth=1);
+  for(int i=0;i<60;i++){
+   final a=i*math.pi/30-math.pi/2;
+   final major=i%5==0;
+   final p1=Offset(c.dx+(r*.83-(major?7:4))*math.cos(a),c.dy+(r*.83-(major?7:4))*math.sin(a));
+   final p2=Offset(c.dx+(r*.83-1)*math.cos(a),c.dy+(r*.83-1)*math.sin(a));
+   canvas.drawLine(p1,p2,Paint()..color=const Color(0xFF222222)..strokeWidth=major?1.7:0.8..strokeCap=StrokeCap.round);
+  }
+  for(int n=1;n<=12;n++){
+   final a=n*math.pi/6-math.pi/2,rad=r*.65;
+   final isCardinal=n==12||n==3||n==6||n==9;
+   final tp=TextPainter(text:TextSpan(text:'$n',style:TextStyle(color:isCardinal?const Color(0xFFE32636):const Color(0xFF171717),fontSize:r*.19,fontWeight:FontWeight.w600,fontFamily:'serif')),textDirection:ui.TextDirection.ltr)..layout();
+   tp.paint(canvas,Offset(c.dx+rad*math.cos(a)-tp.width/2,c.dy+rad*math.sin(a)-tp.height/2));
+  }
+  final sec=time.second/60,min=(time.minute+sec)/60,hour=((time.hour%12)+min)/12;
+  void hand(double f,double len,double w,Color col){
+   final a=f*2*math.pi-math.pi/2;
+   final tip=Offset(c.dx+len*math.cos(a),c.dy+len*math.sin(a));
+   final tail=Offset(c.dx-len*.16*math.cos(a),c.dy-len*.16*math.sin(a));
+   canvas.drawLine(tail,tip,Paint()..color=col..strokeWidth=w..strokeCap=StrokeCap.round);
+  }
+  hand(hour,r*.39,math.max(2.0,r*.045),const Color(0xFF111111));
+  hand(min,r*.59,math.max(1.5,r*.027),const Color(0xFF111111));
+  hand(sec,r*.69,math.max(.8,r*.009),const Color(0xFF333333));
+  canvas.drawCircle(c,r*.045,Paint()..color=const Color(0xFF171717));
+  canvas.drawCircle(c,r*.018,Paint()..color=const Color(0xFFD1B36A));
  }
- for(int n=1;n<=12;n++){
-  final a=n*math.pi/6-math.pi/2,rad=r*.69;
-  final tp=TextPainter(text:TextSpan(text:'$n',style:TextStyle(color:color,fontSize:10,fontWeight:FontWeight.w800)),textDirection:ui.TextDirection.ltr)..layout();
-  tp.paint(canvas,Offset(c.dx+rad*math.cos(a)-tp.width/2,c.dy+rad*math.sin(a)-tp.height/2));
- }
- final sec=time.second/60,min=(time.minute+sec)/60,hour=((time.hour%12)+min)/12;
- void hand(double f,double len,double w,Color col){final a=f*2*math.pi-math.pi/2;final end=Offset(c.dx+len*math.cos(a),c.dy+len*math.sin(a));canvas.drawLine(c,end,Paint()..color=col..strokeWidth=w..strokeCap=StrokeCap.round);}
- hand(hour,r*.43,4.2,color);hand(min,r*.62,2.8,color);hand(sec,r*.72,1.35,const Color(0xFFE53935));
- canvas.drawCircle(c,5,Paint()..color=color);canvas.drawCircle(c,2,Paint()..color=Colors.white);
- }
- @override bool shouldRepaint(covariant AnalogClockPainter old)=>old.time.second!=time.second||old.color!=color;
+ @override bool shouldRepaint(covariant AnalogClockPainter old)=>old.time.second!=time.second;
 }
 
 class Dashboard extends StatefulWidget {
