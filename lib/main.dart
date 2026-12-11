@@ -659,7 +659,7 @@ class _ClockPanelState extends State<ClockPanel>{
  void _previewTheme(double v){
   final index=v.round().clamp(0,themeNames.length-1);
   final selected=themeNames[index];
-  setState(()=>{themeIndex=v,theme=selected});
+  setState(() { themeIndex=v; theme=selected; });
   appAccentColor.value=themes[selected]??navy;
  }
  Future<void> _saveTheme(double v)async{
