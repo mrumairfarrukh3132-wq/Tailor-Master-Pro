@@ -468,9 +468,17 @@ Future<void> sharePaymentReceipt(Map<String,Object?> payment) async {
  final phone=await customerPhoneForPayment(payment);
  await shareReceiptFile(file,'Payment receipt PAY-${payment['id']}',customerPhone:phone);
 }
+String slipSetting(Map<String,String> settings,String type,String key,String fallback)=>settings['slip_${type}_${key}']??fallback;
+TextAlign slipTextAlign(String value)=>value=='Left'?TextAlign.left:value=='Right'?TextAlign.right:TextAlign.center;
+double slipNum(Map<String,String> settings,String type,String key,double fallback)=>double.tryParse(slipSetting(settings,type,key,fallback.toString()))??fallback;
 Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) async {
   const width = 576.0;
-  const pad = 28.0;
+  final left=slipNum(settings,'order','left',28), right=slipNum(settings,'order','right',28);
+  final top=slipNum(settings,'order','top',22), bottom=slipNum(settings,'order','bottom',12);
+  final fontSize=slipNum(settings,'order','font_size',22), lineSpace=slipNum(settings,'order','line_space',5);
+  final fontFamily=slipSetting(settings,'order','font_family','monospace');
+  final align=slipTextAlign(slipSetting(settings,'order','align','Center'));
+  final maxTextWidth=math.max(100.0,width-left-right);
   final shop = (settings['shop']?.trim().isNotEmpty == true) ? settings['shop']!.trim() : 'TAILOR MASTER PRO';
   final lines = <String>[
     shop.toUpperCase(),
@@ -501,11 +509,9 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
   ];
   final painters = <TextPainter>[];
   for (var i = 0; i < lines.length; i++) {
-    final style = (i == 0 || i == 4 || i >= lines.length - 2)
-        ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
-        : const TextStyle(fontSize: 22, color: Colors.black, fontFamily: 'monospace');
-    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center)
-      ..layout(maxWidth: width - pad * 2);
+    final strong=(i==0||i==4||i>=lines.length-2);
+    final style=TextStyle(fontSize:fontSize*(strong?1.14:1),color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.normal,fontFamily:fontFamily);
+    final painter=TextPainter(text:TextSpan(text:lines[i],style:style),textDirection:ui.TextDirection.ltr,textAlign:align)..layout(maxWidth:maxTextWidth);
     painters.add(painter);
   }
   final logoPath = (settings['logo_path'] ?? '').trim();
@@ -518,27 +524,26 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
       codec.dispose();
     } catch (_) {}
   }
-  const logoBoxHeight = 104.0;
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  canvas.drawColor(Colors.white, BlendMode.src);
-  var y = 22.0;
+  final logoBoxHeight=slipNum(settings,'order','logo_height',84);
+  final logoWidth=slipNum(settings,'order','logo_width',190);
+  final logoGap=slipNum(settings,'order','logo_gap',20);
+  final logoAlign=slipSetting(settings,'order','logo_align','Center');
+  final recorder=ui.PictureRecorder();
+  final canvas=Canvas(recorder);
+  canvas.drawColor(Colors.white,BlendMode.src);
+  var y=top;
   if (logoImage != null) {
     final iw = logoImage.width.toDouble(), ih = logoImage.height.toDouble();
-    final scale = math.min(190.0 / iw, 84.0 / ih);
-    final dw = iw * scale, dh = ih * scale;
-    canvas.drawImageRect(logoImage, Rect.fromLTWH(0, 0, iw, ih),
-      Rect.fromLTWH((width - dw) / 2, y, dw, dh),
-      Paint()..filterQuality = FilterQuality.high);
-    y += logoBoxHeight;
+    final scale=math.min(logoWidth/iw,logoBoxHeight/ih);
+    final dw=iw*scale,dh=ih*scale;
+    final x=logoAlign=='Left'?left:logoAlign=='Right'?width-right-dw:(width-dw)/2;
+    canvas.drawImageRect(logoImage,Rect.fromLTWH(0,0,iw,ih),Rect.fromLTWH(x,y,dw,dh),Paint()..filterQuality=FilterQuality.high);
+    y+=logoBoxHeight+logoGap;
     logoImage.dispose();
   }
-  for (final painter in painters) {
-    painter.paint(canvas, Offset((width - painter.width) / 2, y));
-    y += painter.height + 5;
-  }
-  final picture = recorder.endRecording();
-  final image = await picture.toImage(width.toInt(), (y + 12).ceil());
+  for(final painter in painters){painter.paint(canvas,Offset(left,y));y+=painter.height+lineSpace;}
+  final picture=recorder.endRecording();
+  final image=await picture.toImage(width.toInt(),(y+bottom).ceil());
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
   final dir = await getApplicationDocumentsDirectory();
@@ -550,7 +555,13 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
 
 
 Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,String> settings) async {
- const width=576.0,pad=28.0;
+ const width=576.0;
+ final left=slipNum(settings,'payment','left',28),right=slipNum(settings,'payment','right',28);
+ final top=slipNum(settings,'payment','top',18),bottom=slipNum(settings,'payment','bottom',12);
+ final fontSize=slipNum(settings,'payment','font_size',22),lineSpace=slipNum(settings,'payment','line_space',5);
+ final fontFamily=slipSetting(settings,'payment','font_family','monospace');
+ final align=slipTextAlign(slipSetting(settings,'payment','align','Center'));
+ final maxTextWidth=math.max(100.0,width-left-right);
  final lines=<String>[
  (settings['shop']?.trim().isNotEmpty==true?settings['shop']!.trim():'TAILOR MASTER PRO').toUpperCase(),
  if((settings['address']??'').trim().isNotEmpty)settings['address']!.trim(),
@@ -565,12 +576,13 @@ Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,St
  '------------------------------------------------','          THANK YOU FOR YOUR PAYMENT!'
  ];
  final painters=<TextPainter>[];
- for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:width-pad*2);painters.add(tp);}
- final rec=ui.PictureRecorder();final canvas=Canvas(rec);canvas.drawColor(Colors.white,BlendMode.src);var y=18.0;
+ for(var i=0;i<lines.length;i++){final strong=i==0||i==4||i==lines.length-1;final st=TextStyle(fontSize:fontSize*(strong?1.14:1),color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.normal,fontFamily:fontFamily);final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:align)..layout(maxWidth:maxTextWidth);painters.add(tp);}
+ final rec=ui.PictureRecorder();final canvas=Canvas(rec);canvas.drawColor(Colors.white,BlendMode.src);var y=top;
+ final logoWidth=slipNum(settings,'payment','logo_width',150),logoHeight=slipNum(settings,'payment','logo_height',90),logoGap=slipNum(settings,'payment','logo_gap',10),logoAlign=slipSetting(settings,'payment','logo_align','Center');
  final lp=settings['logo_path']??'';
- if(lp.isNotEmpty&&File(lp).existsSync()){try{final codec=await ui.instantiateImageCodec(await File(lp).readAsBytes(),targetWidth:150);final frame=await codec.getNextFrame();final im=frame.image;canvas.drawImageRect(im,Rect.fromLTWH(0,0,im.width.toDouble(),im.height.toDouble()),Rect.fromLTWH((width-150)/2,y,150,90),Paint()..filterQuality=FilterQuality.high);y+=100;im.dispose();codec.dispose();}catch(_){}}
- for(final tp in painters){tp.paint(canvas,Offset((width-tp.width)/2,y));y+=tp.height+5;}
- final pic=rec.endRecording();final img=await pic.toImage(width.toInt(),(y+12).ceil());final bytes=await img.toByteData(format:ui.ImageByteFormat.png);img.dispose();
+ if(lp.isNotEmpty&&File(lp).existsSync()){try{final codec=await ui.instantiateImageCodec(await File(lp).readAsBytes(),targetWidth:logoWidth.ceil());final frame=await codec.getNextFrame();final im=frame.image;final scale=math.min(logoWidth/im.width,logoHeight/im.height),dw=im.width*scale,dh=im.height*scale;final x=logoAlign=='Left'?left:logoAlign=='Right'?width-right-dw:(width-dw)/2;canvas.drawImageRect(im,Rect.fromLTWH(0,0,im.width.toDouble(),im.height.toDouble()),Rect.fromLTWH(x,y,dw,dh),Paint()..filterQuality=FilterQuality.high);y+=logoHeight+logoGap;im.dispose();codec.dispose();}catch(_){}}
+ for(final tp in painters){tp.paint(canvas,Offset(left,y));y+=tp.height+lineSpace;}
+ final pic=rec.endRecording();final img=await pic.toImage(width.toInt(),(y+bottom).ceil());final bytes=await img.toByteData(format:ui.ImageByteFormat.png);img.dispose();
  final dir=await getApplicationDocumentsDirectory();final file=File(p.join(dir.path,'Payment_Receipt_${payment['id']}.png'));await file.writeAsBytes(bytes!.buffer.asUint8List(),flush:true);return file;
 }
 
@@ -1039,7 +1051,13 @@ class _CustomerFormState extends State<CustomerForm> {
 }
 
 Future<File> createCustomerStatementImage(Map<String,Object?> customer,List<Map<String,Object?>> orders,List<Map<String,Object?>> payments,double total,double discounts,double paid,double balance,Map<String,String> settings) async {
- const width=680.0,pad=34.0;
+ const width=680.0;
+ final left=slipNum(settings,'statement','left',34),right=slipNum(settings,'statement','right',34);
+ final top=slipNum(settings,'statement','top',30),bottom=slipNum(settings,'statement','bottom',24);
+ final fontSize=slipNum(settings,'statement','font_size',21),lineSpace=slipNum(settings,'statement','line_space',13);
+ final fontFamily=slipSetting(settings,'statement','font_family','sans-serif');
+ final align=slipTextAlign(slipSetting(settings,'statement','align','Left'));
+ final maxTextWidth=math.max(100.0,width-left-right);
  final shop=(settings['shop']?.trim().isNotEmpty==true?settings['shop']!.trim():'TAILOR MASTER PRO').toUpperCase();
  final lines=<String>[
   shop,
@@ -1062,25 +1080,26 @@ Future<File> createCustomerStatementImage(Map<String,Object?> customer,List<Map<
   ...payments.map((p)=>'${dateTimeText(p['created'])} | ${money((p['amount'] as num?)??0)} | ${p['method']??'Cash'} | Order ID: ${p['order_id']??'Account'}'),
   if(payments.isEmpty) 'No payments recorded.','================================================','Thank you for choosing us.',
  ];
- final painters=<TextPainter>[];var height=42.0;
+ final painters=<TextPainter>[];var height=top+bottom;
  for(var i=0;i<lines.length;i++){
   final strong=i==0||i==3||i==15||i==16||i==lines.length-1;
-  final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:strong?27:21,color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.w500)),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);
-  painters.add(tp);height+=tp.height+13;
+  final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:fontSize*(strong?1.2:1),fontFamily:fontFamily,color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.w500)),textDirection:ui.TextDirection.ltr,textAlign:align)..layout(maxWidth:maxTextWidth);
+  painters.add(tp);height+=tp.height+lineSpace;
  }
  final logoPath=(settings['logo_path']??'').trim();ui.Image? logo;
  if(logoPath.isNotEmpty&&await File(logoPath).exists()){try{final codec=await ui.instantiateImageCodec(await File(logoPath).readAsBytes(),targetWidth:220);final frame=await codec.getNextFrame();logo=frame.image;codec.dispose();}catch(_){}}
- if(logo!=null)height+=112;
+ final logoWidth=slipNum(settings,'statement','logo_width',190),logoHeight=slipNum(settings,'statement','logo_height',84),logoGap=slipNum(settings,'statement','logo_gap',20),logoAlign=slipSetting(settings,'statement','logo_align','Center');
+ if(logo!=null)height+=logoHeight+logoGap;
  final recorder=ui.PictureRecorder();final canvas=Canvas(recorder);
  canvas.drawColor(Colors.white,BlendMode.src);
  canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(12,12,width-24,height-24),const Radius.circular(18)),Paint()..color=const Color(0xFFF3F4F6));
- var y=30.0;
- if(logo!=null){final iw=logo.width.toDouble(),ih=logo.height.toDouble(),scale=math.min(190/iw,84/ih),dw=iw*scale,dh=ih*scale;canvas.drawImageRect(logo,Rect.fromLTWH(0,0,iw,ih),Rect.fromLTWH((width-dw)/2,y,dw,dh),Paint()..filterQuality=FilterQuality.high);y+=104;logo.dispose();}
+ var y=top;
+ if(logo!=null){final iw=logo.width.toDouble(),ih=logo.height.toDouble(),scale=math.min(logoWidth/iw,logoHeight/ih),dw=iw*scale,dh=ih*scale;final x=logoAlign=='Left'?left:logoAlign=='Right'?width-right-dw:(width-dw)/2;canvas.drawImageRect(logo,Rect.fromLTWH(0,0,iw,ih),Rect.fromLTWH(x,y,dw,dh),Paint()..filterQuality=FilterQuality.high);y+=logoHeight+logoGap;logo.dispose();}
  for(var i=0;i<painters.length;i++){
   final received=lines[i].startsWith('PAYMENTS RECEIVED:'),due=lines[i].startsWith('TOTAL REMAINING:');
-  if(received||due){canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(pad-8,y-4,width-pad*2+16,painters[i].height+8),const Radius.circular(8)),Paint()..color=received?const Color(0xFFE5F5EC):const Color(0xFFFFE9E7));final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:21,fontWeight:FontWeight.bold,color:received?const Color(0xFF168447):const Color(0xFFC62828))),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);tp.paint(canvas,Offset(pad,y));}
-  else{painters[i].paint(canvas,Offset(pad,y));}
-  y+=painters[i].height+13;
+  if(received||due){canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(left-8,y-4,maxTextWidth+16,painters[i].height+8),const Radius.circular(8)),Paint()..color=received?const Color(0xFFE5F5EC):const Color(0xFFFFE9E7));final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:fontSize,fontFamily:fontFamily,fontWeight:FontWeight.bold,color:received?const Color(0xFF168447):const Color(0xFFC62828))),textDirection:ui.TextDirection.ltr,textAlign:align)..layout(maxWidth:maxTextWidth);tp.paint(canvas,Offset(left,y));}
+  else{painters[i].paint(canvas,Offset(left,y));}
+  y+=painters[i].height+lineSpace;
  }
  final picture=recorder.endRecording();final image=await picture.toImage(width.toInt(),height.ceil());final data=await image.toByteData(format:ui.ImageByteFormat.png);image.dispose();
  final dir=await getApplicationDocumentsDirectory();final safe=(customer['customer_code']??customer['id']??'customer').toString().replaceAll(RegExp(r'[^A-Za-z0-9_-]'),'_');
@@ -1542,6 +1561,7 @@ class BasicSettingsPage extends StatelessWidget {
     _link(c,'Measurement fields','Add, rename or remove Galla, Bazoo, Teera and other measurements.',Icons.straighten,const MeasurementFieldsPage()),
     _link(c,'Garment categories','Manage Shalwar Kameez, Kurta, Pajama, Coat and other order items.',Icons.checkroom,const GarmentTypesPage()),
     _link(c,'Order statuses','Manage New, Cutting, Stitching, Trial, Ready and other workflow stages.',Icons.list_alt,const OrderStatusesPage()),
+    _link(c,'Slip settings','Customize order slips, payment receipts and customer statements with live preview.',Icons.receipt_long,const SlipSettingsPage()),
   ]));
 }
 
@@ -1582,6 +1602,43 @@ class _OrderStatusesPageState extends State<OrderStatusesPage>{
       }
     },itemBuilder:(_)=>const [PopupMenuItem(value:'rename',child:Text('Rename')),PopupMenuItem(value:'remove',child:Text('Remove'))])))),
   ]));
+}
+
+
+class SlipSettingsPage extends StatefulWidget{const SlipSettingsPage({super.key});@override State<SlipSettingsPage> createState()=>_SlipSettingsPageState();}
+class _SlipSettingsPageState extends State<SlipSettingsPage>{
+ String type='order',align='Center',fontFamily='monospace',logoAlign='Center';
+ double fontSize=22,left=28,right=28,top=22,bottom=12,lineSpace=5,logoWidth=190,logoHeight=84,logoGap=20;
+ Future<File>? preview;
+ final types={'order':'Order slip','payment':'Payment receipt','statement':'Customer statement'};
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{final s=await readSettings();_apply(s);_refresh();}
+ void _apply(Map<String,String>s){type=type;align=slipSetting(s,type,'align',type=='statement'?'Left':'Center');fontFamily=slipSetting(s,type,'font_family',type=='statement'?'sans-serif':'monospace');logoAlign=slipSetting(s,type,'logo_align','Center');fontSize=slipNum(s,type,'font_size',type=='statement'?21:22);left=slipNum(s,type,'left',type=='statement'?34:28);right=slipNum(s,type,'right',type=='statement'?34:28);top=slipNum(s,type,'top',type=='statement'?30:22);bottom=slipNum(s,type,'bottom',type=='statement'?24:12);lineSpace=slipNum(s,type,'line_space',type=='statement'?13:5);logoWidth=slipNum(s,type,'logo_width',type=='payment'?150:190);logoHeight=slipNum(s,type,'logo_height',type=='payment'?90:84);logoGap=slipNum(s,type,'logo_gap',type=='payment'?10:20);}
+ Map<String,String> _previewSettings(){final m=Map<String,String>.from(_saved)..addAll({'slip_${type}_align':align,'slip_${type}_font_family':fontFamily,'slip_${type}_logo_align':logoAlign,'slip_${type}_font_size':fontSize.toString(),'slip_${type}_left':left.toString(),'slip_${type}_right':right.toString(),'slip_${type}_top':top.toString(),'slip_${type}_bottom':bottom.toString(),'slip_${type}_line_space':lineSpace.toString(),'slip_${type}_logo_width':logoWidth.toString(),'slip_${type}_logo_height':logoHeight.toString(),'slip_${type}_logo_gap':logoGap.toString()});return m;}
+ Map<String,String> _saved={};
+ Future<void> _refresh()async{_saved=await readSettings();final s=_previewSettings();final sampleCustomer=<String,Object?>{'id':1,'customer_code':'CUS-00001','name':'Sample Customer','phone':'03001234567'};final sampleOrder=<String,Object?>{'id':1,'number':'ORD-00001','item':'Shalwar Kameez','category':'Stitching','qty':1,'total':3500.0,'subtotal':3500.0,'discount':0.0,'advance':1500.0,'balance':2000.0,'status':'Stitching','delivery':DateTime.now().toIso8601String(),'created':DateTime.now().toIso8601String(),'notes':'Sample preview'};final samplePayment=<String,Object?>{'id':1,'payer_name':'Sample Customer','source':'Customer','customer_id':1,'order_id':1,'kind':'Advance','method':'Cash','amount':1500.0,'details':'Sample payment','created':DateTime.now().toIso8601String()};File file;if(type=='payment'){file=await createPaymentReceiptImage(samplePayment,s);}else if(type=='statement'){file=await createCustomerStatementImage(sampleCustomer,[sampleOrder],[samplePayment],3500,0,1500,2000,s);}else{file=await createReceiptImage(sampleOrder,sampleCustomer,s);}if(mounted)setState(()=>preview=Future.value(file));}
+ void _change(VoidCallback fn){setState(fn);_refresh();}
+ Future<void> _save()async{final values=_previewSettings();for(final e in values.entries.where((e)=>e.key.startsWith('slip_'))){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}if(mounted)await notifyUser(context,'Slip settings saved.');}
+ Widget _slider(String label,double value,double min,double max,ValueChanged<double> onChanged,{int divisions=20})=>Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label),Text(value.toStringAsFixed(0),style:const TextStyle(fontWeight:FontWeight.bold))]),Slider(value:value.clamp(min,max),min:min,max:max,divisions:divisions,onChanged:onChanged)]));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Slip settings'),actions:[IconButton(onPressed:_refresh,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(14),children:[
+  const Text('Har slip ki settings alag save hoti hain. Changes preview mein foran nazar aayengi.',style:TextStyle(fontSize:13)),
+  const SizedBox(height:12),
+  DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'Select slip'),items:types.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)async{if(v==null)return;_saved=await readSettings();setState((){type=v;_apply(_saved);});_refresh();}),
+  const SizedBox(height:14),const Text('Live preview',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+  Container(height:330,alignment:Alignment.topCenter,margin:const EdgeInsets.only(top:8,bottom:14),padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.grey.shade200,borderRadius:BorderRadius.circular(14)),child:preview==null?const Center(child:CircularProgressIndicator()):FutureBuilder<File>(future:preview,builder:(c,s)=>s.hasData?InteractiveViewer(child:Image.file(s.data!,fit:BoxFit.contain)):const Center(child:CircularProgressIndicator()))),
+  const Text('Text design',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+  _slider('Font size',fontSize,12,36,(v)=>_change(()=>fontSize=v)),
+  DropdownButtonFormField<String>(value:fontFamily,decoration:const InputDecoration(labelText:'Font style'),items:const [DropdownMenuItem(value:'monospace',child:Text('Monospace')),DropdownMenuItem(value:'sans-serif',child:Text('Sans serif')),DropdownMenuItem(value:'serif',child:Text('Serif'))],onChanged:(v)=>_change(()=>fontFamily=v??'monospace')),
+  DropdownButtonFormField<String>(value:align,decoration:const InputDecoration(labelText:'Text alignment'),items:const [DropdownMenuItem(value:'Left',child:Text('Left')),DropdownMenuItem(value:'Center',child:Text('Center')),DropdownMenuItem(value:'Right',child:Text('Right'))],onChanged:(v)=>_change(()=>align=v??'Center')),
+  const Divider(height:26),const Text('Slip spacing and margins',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+  _slider('Left margin',left,4,90,(v)=>_change(()=>left=v)),_slider('Right margin',right,4,90,(v)=>_change(()=>right=v)),
+  _slider('Top margin',top,0,100,(v)=>_change(()=>top=v)),_slider('Bottom margin',bottom,0,100,(v)=>_change(()=>bottom=v)),
+  _slider('Line spacing',lineSpace,0,30,(v)=>_change(()=>lineSpace=v)),
+  const Divider(height:26),const Text('Logo settings',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+  DropdownButtonFormField<String>(value:logoAlign,decoration:const InputDecoration(labelText:'Logo position'),items:const [DropdownMenuItem(value:'Left',child:Text('Left')),DropdownMenuItem(value:'Center',child:Text('Center')),DropdownMenuItem(value:'Right',child:Text('Right'))],onChanged:(v)=>_change(()=>logoAlign=v??'Center')),
+  _slider('Logo width',logoWidth,40,300,(v)=>_change(()=>logoWidth=v)),_slider('Logo height',logoHeight,30,180,(v)=>_change(()=>logoHeight=v)),_slider('Space below logo',logoGap,0,60,(v)=>_change(()=>logoGap=v)),
+  const SizedBox(height:16),FilledButton.icon(onPressed:_save,icon:const Icon(Icons.save),label:const Text('Save this slip settings')),
+ ]));
 }
 
 class SettingsPage extends StatefulWidget{const SettingsPage({super.key});@override State<SettingsPage> createState()=>_SettingsPageState();}
