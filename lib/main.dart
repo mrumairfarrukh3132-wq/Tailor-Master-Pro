@@ -54,7 +54,7 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 10,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 11,
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,subtotal REAL,discount REAL,discount_note TEXT,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT,created TEXT,updated TEXT)');
@@ -69,8 +69,8 @@ class AppDb {
           final fs=defaultMeasurementFields(name);
           for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':name,'name':fs[i],'position':i});}
         }
-        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT,updated TEXT)');
-        await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT,updated TEXT)');
+        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT,updated TEXT,actor TEXT)');
+        await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT,updated TEXT,details TEXT,actor TEXT)');
         await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)');
@@ -120,6 +120,13 @@ class AppDb {
           if(!cols.any((c)=>c['name']=='discount')) await d.execute('ALTER TABLE orders ADD COLUMN discount REAL NOT NULL DEFAULT 0');
           if(!cols.any((c)=>c['name']=='discount_note')) await d.execute("ALTER TABLE orders ADD COLUMN discount_note TEXT NOT NULL DEFAULT ''");
           await d.execute('UPDATE orders SET subtotal=total WHERE subtotal=0');
+        }
+        if(oldVersion < 11){
+          for(final table in ['payments','expenses']){
+            final cols=await d.rawQuery('PRAGMA table_info($table)');
+            if(!cols.any((x)=>x['name']=='actor')) await d.execute('ALTER TABLE $table ADD COLUMN actor TEXT');
+            if(table=='expenses'&&!cols.any((x)=>x['name']=='details')) await d.execute('ALTER TABLE expenses ADD COLUMN details TEXT');
+          }
         }
         if(oldVersion < 10){
           for(final table in ['payments','expenses']){final cols=await d.rawQuery('PRAGMA table_info($table)');if(!cols.any((x)=>x['name']=='actor'))await d.execute('ALTER TABLE $table ADD COLUMN actor TEXT');if(table=='expenses'&&!cols.any((x)=>x['name']=='details'))await d.execute('ALTER TABLE expenses ADD COLUMN details TEXT');}
