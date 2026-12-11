@@ -485,7 +485,7 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     if ((settings['address'] ?? '').trim().isNotEmpty) settings['address']!.trim(),
     if ((settings['phone'] ?? '').trim().isNotEmpty) 'Phone: ' + settings['phone']!.trim(),
     '================================================',
-    '                 RECEIPT / ORDER SLIP',
+    slipSetting(settings,'order','heading','                 RECEIPT / ORDER SLIP'),
     '------------------------------------------------',
     'ORDER ID: ${order['number']}',
     'DATE & TIME: ' + dateTimeText(order['created']),
@@ -504,8 +504,8 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     'BALANCE DUE: ' + money(order['balance'] as num),
     if ((order['notes'] ?? '').toString().trim().isNotEmpty) 'NOTES: ${order['notes']}',
     '------------------------------------------------',
-    '          THANK YOU FOR YOUR BUSINESS!',
-    '              Please visit again.',
+    slipSetting(settings,'order','thanks','          THANK YOU FOR YOUR BUSINESS!'),
+    slipSetting(settings,'order','footer','              Please visit again.'),
   ];
   final painters = <TextPainter>[];
   for (var i = 0; i < lines.length; i++) {
@@ -566,14 +566,14 @@ Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,St
  (settings['shop']?.trim().isNotEmpty==true?settings['shop']!.trim():'TAILOR MASTER PRO').toUpperCase(),
  if((settings['address']??'').trim().isNotEmpty)settings['address']!.trim(),
  if((settings['phone']??'').trim().isNotEmpty)'Phone: '+settings['phone']!.trim(),
- '================================================','                 PAYMENT RECEIPT','------------------------------------------------',
+ '================================================',slipSetting(settings,'payment','heading','                 PAYMENT RECEIPT'),'------------------------------------------------',
  'RECEIPT NO: PAY-${payment['id']}','DATE & TIME: '+dateTimeText(payment['created']),
  'RECEIVED FROM: ${payment['payer_name']??'—'}','SOURCE: ${payment['source']??'—'}',
  'CUSTOMER ID: ${payment['customer_id']??'Non-customer'}','ORDER ID: ${payment['order_id']??'—'}',
  'PURPOSE: ${payment['kind']??'—'}','METHOD: ${payment['method']??'—'}','------------------------------------------------',
  'AMOUNT RECEIVED: '+money(payment['amount'] as num),
  if((payment['details']??'').toString().trim().isNotEmpty)'DETAILS: ${payment['details']}',
- '------------------------------------------------','          THANK YOU FOR YOUR PAYMENT!'
+ '------------------------------------------------',slipSetting(settings,'payment','thanks','          THANK YOU FOR YOUR PAYMENT!')
  ];
  final painters=<TextPainter>[];
  for(var i=0;i<lines.length;i++){final strong=i==0||i==4||i==lines.length-1;final st=TextStyle(fontSize:fontSize*(strong?1.14:1),color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.normal,fontFamily:fontFamily);final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:align)..layout(maxWidth:maxTextWidth);painters.add(tp);}
@@ -1063,7 +1063,7 @@ Future<File> createCustomerStatementImage(Map<String,Object?> customer,List<Map<
   shop,
   if((settings['address']??'').trim().isNotEmpty) settings['address']!.trim(),
   if((settings['phone']??'').trim().isNotEmpty) 'Phone: ${settings['phone']!.trim()}',
-  'CUSTOMER ACCOUNT STATEMENT','================================================',
+  slipSetting(settings,'statement','heading','CUSTOMER ACCOUNT STATEMENT'),'================================================',
   'CUSTOMER: ${customer['name']??'—'}','CUSTOMER ID: ${customer['customer_code']??'—'}',
   'PHONE: ${customer['phone']??'—'}','DATE: ${DateFormat('dd MMM yyyy · hh:mm a').format(DateTime.now())}',
   '------------------------------------------------','TOTAL BILLS:          ${money(total)}',
@@ -1078,7 +1078,7 @@ Future<File> createCustomerStatementImage(Map<String,Object?> customer,List<Map<
   ]),
   'PAYMENT HISTORY',
   ...payments.map((p)=>'${dateTimeText(p['created'])} | ${money((p['amount'] as num?)??0)} | ${p['method']??'Cash'} | Order ID: ${p['order_id']??'Account'}'),
-  if(payments.isEmpty) 'No payments recorded.','================================================','Thank you for choosing us.',
+  if(payments.isEmpty) 'No payments recorded.','================================================',slipSetting(settings,'statement','footer','Thank you for choosing us.'),
  ];
  final painters=<TextPainter>[];var height=top+bottom;
  for(var i=0;i<lines.length;i++){
@@ -1608,28 +1608,36 @@ class _OrderStatusesPageState extends State<OrderStatusesPage>{
 class SlipSettingsPage extends StatefulWidget{const SlipSettingsPage({super.key});@override State<SlipSettingsPage> createState()=>_SlipSettingsPageState();}
 class _SlipSettingsPageState extends State<SlipSettingsPage>{
  String type='order',align='Center',fontFamily='monospace',logoAlign='Center';
+ final headingText=TextEditingController(),thanksText=TextEditingController(),footerText=TextEditingController();
  double fontSize=22,left=28,right=28,top=22,bottom=12,lineSpace=5,logoWidth=190,logoHeight=84,logoGap=20;
  Future<File>? preview;
  final types={'order':'Order slip','payment':'Payment receipt','statement':'Customer statement'};
  @override void initState(){super.initState();_load();}
- Future<void> _load()async{final s=await readSettings();_apply(s);_refresh();}
+ Future<void> _load()async{final s=await readSettings();_apply(s);_loadText(s);_refresh();}
+ void _loadText(Map<String,String>s){headingText.text=slipSetting(s,type,'heading',type=='order'?'                 RECEIPT / ORDER SLIP':type=='payment'?'                 PAYMENT RECEIPT':'CUSTOMER ACCOUNT STATEMENT');thanksText.text=slipSetting(s,type,'thanks',type=='order'?'          THANK YOU FOR YOUR BUSINESS!':type=='payment'?'          THANK YOU FOR YOUR PAYMENT!':'');footerText.text=slipSetting(s,type,'footer',type=='order'?'              Please visit again.':type=='statement'?'Thank you for choosing us.':'');}
  void _apply(Map<String,String>s){type=type;align=slipSetting(s,type,'align',type=='statement'?'Left':'Center');fontFamily=slipSetting(s,type,'font_family',type=='statement'?'sans-serif':'monospace');logoAlign=slipSetting(s,type,'logo_align','Center');fontSize=slipNum(s,type,'font_size',type=='statement'?21:22);left=slipNum(s,type,'left',type=='statement'?34:28);right=slipNum(s,type,'right',type=='statement'?34:28);top=slipNum(s,type,'top',type=='statement'?30:22);bottom=slipNum(s,type,'bottom',type=='statement'?24:12);lineSpace=slipNum(s,type,'line_space',type=='statement'?13:5);logoWidth=slipNum(s,type,'logo_width',type=='payment'?150:190);logoHeight=slipNum(s,type,'logo_height',type=='payment'?90:84);logoGap=slipNum(s,type,'logo_gap',type=='payment'?10:20);}
- Map<String,String> _previewSettings(){final m=Map<String,String>.from(_saved)..addAll({'slip_${type}_align':align,'slip_${type}_font_family':fontFamily,'slip_${type}_logo_align':logoAlign,'slip_${type}_font_size':fontSize.toString(),'slip_${type}_left':left.toString(),'slip_${type}_right':right.toString(),'slip_${type}_top':top.toString(),'slip_${type}_bottom':bottom.toString(),'slip_${type}_line_space':lineSpace.toString(),'slip_${type}_logo_width':logoWidth.toString(),'slip_${type}_logo_height':logoHeight.toString(),'slip_${type}_logo_gap':logoGap.toString()});return m;}
+ Map<String,String> _previewSettings(){final m=Map<String,String>.from(_saved)..addAll({'slip_${type}_align':align,'slip_${type}_font_family':fontFamily,'slip_${type}_logo_align':logoAlign,'slip_${type}_font_size':fontSize.toString(),'slip_${type}_left':left.toString(),'slip_${type}_right':right.toString(),'slip_${type}_top':top.toString(),'slip_${type}_bottom':bottom.toString(),'slip_${type}_line_space':lineSpace.toString(),'slip_${type}_logo_width':logoWidth.toString(),'slip_${type}_logo_height':logoHeight.toString(),'slip_${type}_logo_gap':logoGap.toString(),'slip_${type}_heading':headingText.text,'slip_${type}_thanks':thanksText.text,'slip_${type}_footer':footerText.text});return m;}
  Map<String,String> _saved={};
  Future<void> _refresh()async{_saved=await readSettings();final s=_previewSettings();final sampleCustomer=<String,Object?>{'id':1,'customer_code':'CUS-00001','name':'Sample Customer','phone':'03001234567'};final sampleOrder=<String,Object?>{'id':1,'number':'ORD-00001','item':'Shalwar Kameez','category':'Stitching','qty':1,'total':3500.0,'subtotal':3500.0,'discount':0.0,'advance':1500.0,'balance':2000.0,'status':'Stitching','delivery':DateTime.now().toIso8601String(),'created':DateTime.now().toIso8601String(),'notes':'Sample preview'};final samplePayment=<String,Object?>{'id':1,'payer_name':'Sample Customer','source':'Customer','customer_id':1,'order_id':1,'kind':'Advance','method':'Cash','amount':1500.0,'details':'Sample payment','created':DateTime.now().toIso8601String()};File file;if(type=='payment'){file=await createPaymentReceiptImage(samplePayment,s);}else if(type=='statement'){file=await createCustomerStatementImage(sampleCustomer,[sampleOrder],[samplePayment],3500,0,1500,2000,s);}else{file=await createReceiptImage(sampleOrder,sampleCustomer,s);}if(mounted)setState(()=>preview=Future.value(file));}
  void _change(VoidCallback fn){setState(fn);_refresh();}
  Future<void> _save()async{final values=_previewSettings();for(final e in values.entries.where((e)=>e.key.startsWith('slip_'))){await AppDb.instance.db.insert('settings',{'key':e.key,'value':e.value},conflictAlgorithm:ConflictAlgorithm.replace);}if(mounted)await notifyUser(context,'Slip settings saved.');}
  Widget _slider(String label,double value,double min,double max,ValueChanged<double> onChanged,{int divisions=20})=>Padding(padding:const EdgeInsets.only(top:8),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(label),Text(value.toStringAsFixed(0),style:const TextStyle(fontWeight:FontWeight.bold))]),Slider(value:value.clamp(min,max),min:min,max:max,divisions:divisions,onChanged:onChanged)]));
+ @override void dispose(){headingText.dispose();thanksText.dispose();footerText.dispose();super.dispose();}
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Slip settings'),actions:[IconButton(onPressed:_refresh,icon:const Icon(Icons.refresh))]),body:ListView(padding:const EdgeInsets.all(14),children:[
   const Text('Har slip ki settings alag save hoti hain. Changes preview mein foran nazar aayengi.',style:TextStyle(fontSize:13)),
   const SizedBox(height:12),
-  DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'Select slip'),items:types.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)async{if(v==null)return;_saved=await readSettings();setState((){type=v;_apply(_saved);});_refresh();}),
+  DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'Select slip'),items:types.entries.map((e)=>DropdownMenuItem(value:e.key,child:Text(e.value))).toList(),onChanged:(v)async{if(v==null)return;_saved=await readSettings();setState((){type=v;_apply(_saved);_loadText(_saved);});_refresh();}),
   const SizedBox(height:14),const Text('Live preview',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
   Container(height:330,alignment:Alignment.topCenter,margin:const EdgeInsets.only(top:8,bottom:14),padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Colors.grey.shade200,borderRadius:BorderRadius.circular(14)),child:preview==null?const Center(child:CircularProgressIndicator()):FutureBuilder<File>(future:preview,builder:(c,s)=>s.hasData?InteractiveViewer(child:Image.file(s.data!,fit:BoxFit.contain)):const Center(child:CircularProgressIndicator()))),
   const Text('Text design',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
   _slider('Font size',fontSize,12,36,(v)=>_change(()=>fontSize=v)),
   DropdownButtonFormField<String>(value:fontFamily,decoration:const InputDecoration(labelText:'Font style'),items:const [DropdownMenuItem(value:'monospace',child:Text('Monospace')),DropdownMenuItem(value:'sans-serif',child:Text('Sans serif')),DropdownMenuItem(value:'serif',child:Text('Serif'))],onChanged:(v)=>_change(()=>fontFamily=v??'monospace')),
   DropdownButtonFormField<String>(value:align,decoration:const InputDecoration(labelText:'Text alignment'),items:const [DropdownMenuItem(value:'Left',child:Text('Left')),DropdownMenuItem(value:'Center',child:Text('Center')),DropdownMenuItem(value:'Right',child:Text('Right'))],onChanged:(v)=>_change(()=>align=v??'Center')),
+  const Divider(height:26),const Text('Custom text / wording',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+  TextField(controller:headingText,decoration:const InputDecoration(labelText:'Slip heading / title'),onChanged:(_)=>_refresh()),
+  if(type!='statement')TextField(controller:thanksText,decoration:const InputDecoration(labelText:'Thank-you message'),onChanged:(_)=>_refresh()),
+  if(type!='payment')TextField(controller:footerText,decoration:const InputDecoration(labelText:'Footer message'),onChanged:(_)=>_refresh()),
+  const Text('In messages ko apni shop ke mutabiq likhein. Khali chhorne par message print nahi hoga.',style:TextStyle(fontSize:12)),
   const Divider(height:26),const Text('Slip spacing and margins',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
   _slider('Left margin',left,4,90,(v)=>_change(()=>left=v)),_slider('Right margin',right,4,90,(v)=>_change(()=>right=v)),
   _slider('Top margin',top,0,100,(v)=>_change(()=>top=v)),_slider('Bottom margin',bottom,0,100,(v)=>_change(()=>bottom=v)),
