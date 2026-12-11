@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:social_sender_whatsapp/social_sender_whatsapp.dart';
 import 'package:sqflite/sqflite.dart';
 
 Future<void> main() async {
@@ -181,7 +182,42 @@ Widget stat(String title, String value, IconData icon, Color color, {VoidCallbac
 
 Future<Map<String,String>> readSettings() async { final rows=await AppDb.instance.rows('settings'); return {for(final r in rows) r['key'].toString():r['value']?.toString()??''}; }
 Future<Map<String,Object?>?> customerForOrder(Map<String,Object?> order) async { final id=order['customer_id']; if(id==null)return null; final rows=await AppDb.instance.db.query('customers',where:'id=?',whereArgs:[id]); return rows.isEmpty?null:rows.first; }
-Future<void> shareOrderReceipt(Map<String,Object?> order) async { final customer=await customerForOrder(order); final settings=await readSettings(); final file=await createReceiptImage(order,customer,settings); await Share.shareXFiles([XFile(file.path)],text:'Receipt '+order['number'].toString()); }
+String? whatsappPhone(String? raw) {
+ if(raw==null||raw.trim().isEmpty)return null;
+ var n=raw.replaceAll(RegExp(r'[^0-9]'),'');
+ if(n.startsWith('00'))n=n.substring(2);
+ if(n.startsWith('0'))n='92'+n.substring(1);
+ else if(n.length==10&&n.startsWith('3'))n='92'+n;
+ if(n.length<10)return null;
+ return '+$n';
+}
+Future<void> shareReceiptFile(File file,String message,{String? customerPhone}) async {
+ final phone=whatsappPhone(customerPhone);
+ if(phone!=null){
+  try{
+   final opened=await SocialSenderWhatsapp.instance.send(phone:phone,text:message,files:[file.path]);
+   if(opened)return;
+  }catch(_){}
+ }
+ await Share.shareXFiles([XFile(file.path)],text:message);
+}
+Future<void> shareOrderReceipt(Map<String,Object?> order) async {
+ final customer=await customerForOrder(order);
+ final settings=await readSettings();
+ final file=await createReceiptImage(order,customer,settings);
+ await shareReceiptFile(file,'Receipt '+order['number'].toString(),customerPhone:customer?['phone']?.toString());
+}
+Future<String?> customerPhoneForPayment(Map<String,Object?> payment) async {
+ final id=payment['customer_id'];
+ if(id==null)return null;
+ final rows=await AppDb.instance.db.query('customers',columns:['phone'],where:'id=?',whereArgs:[id]);
+ return rows.isEmpty?null:rows.first['phone']?.toString();
+}
+Future<void> sharePaymentReceipt(Map<String,Object?> payment) async {
+ final file=await createPaymentReceiptImage(payment,await readSettings());
+ final phone=await customerPhoneForPayment(payment);
+ await shareReceiptFile(file,'Payment receipt PAY-${payment['id']}',customerPhone:phone);
+}
 Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? customer, Map<String,String> settings) async {
   const width = 576.0;
   const pad = 28.0;
@@ -599,7 +635,7 @@ class _OrderFormState extends State<OrderForm> {
         content:Column(mainAxisSize:MainAxisSize.min,children:[Text('Order '+order['number'].toString()+' · Thermal receipt preview'),const SizedBox(height:12),ConstrainedBox(constraints:const BoxConstraints(maxHeight:360),child:InteractiveViewer(child:Image.file(receiptFile,fit:BoxFit.contain)))]),
         actions:[
           TextButton.icon(onPressed:()async{if(dc.mounted)Navigator.pop(dc);if(mounted)await notifyUser(context,'Receipt image saved successfully.');},icon:const Icon(Icons.save_alt),label:const Text('Saved')),
-          FilledButton.icon(onPressed:()async{await Share.shareXFiles([XFile(receiptFile.path)],text:'Receipt '+order['number'].toString());if(dc.mounted)Navigator.pop(dc);},icon:const Icon(Icons.share),label:const Text('Share receipt')),
+          FilledButton.icon(onPressed:()async{await shareReceiptFile(receiptFile,'Receipt '+order['number'].toString(),customerPhone:customer?['phone']?.toString());if(dc.mounted)Navigator.pop(dc);},icon:const Icon(Icons.share),label:const Text('Share receipt')),
           TextButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done')),
         ],
       ));
@@ -743,7 +779,7 @@ class _CustomerProfileState extends State<CustomerProfile>{
  Future<void> _share()async{
   final settings=await readSettings();
   final file=await createCustomerStatementImage(widget.customer,orders,payments,total,discounts,paid,balance,settings);
-  await Share.shareXFiles([XFile(file.path)],text:'Customer account statement · ${widget.customer['name']}');
+  await shareReceiptFile(file,'Customer account statement · ${widget.customer['name']}',customerPhone:widget.customer['phone']?.toString());
  }
  @override Widget build(BuildContext c)=>Scaffold(
   appBar:AppBar(title:Text(widget.customer['name'].toString(),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:_share,icon:const Icon(Icons.share))]),
@@ -1060,7 +1096,7 @@ class _AccountsPageState extends State<AccountsPage>{
 
 class PaymentDetailsPage extends StatelessWidget{
  final Map<String,Object?> payment; const PaymentDetailsPage({super.key,required this.payment});
- @override Widget build(BuildContext c){final p=payment;final received=(p['payer_name']??'Unknown payer').toString();return Scaffold(appBar:AppBar(title:const Text('Payment details'),actions:[IconButton(icon:const Icon(Icons.share),onPressed:()async{final file=await createPaymentReceiptImage(p,await readSettings());await Share.shareXFiles([XFile(file.path)],text:'Payment receipt PAY-${p['id']}');})]),body:ListView(padding:const EdgeInsets.all(16),children:[
+ @override Widget build(BuildContext c){final p=payment;final received=(p['payer_name']??'Unknown payer').toString();return Scaffold(appBar:AppBar(title:const Text('Payment details'),actions:[IconButton(icon:const Icon(Icons.share),onPressed:()async{await sharePaymentReceipt(p);})]),body:ListView(padding:const EdgeInsets.all(16),children:[
  Center(child:Column(children:[Text(received,style:const TextStyle(fontSize:26,fontWeight:FontWeight.bold),textAlign:TextAlign.center),const SizedBox(height:8),const Text('RECEIVED',style:TextStyle(color:Colors.green,fontWeight:FontWeight.bold,fontSize:16)),Text(money(p['amount'] as num),style:const TextStyle(color:Colors.green,fontWeight:FontWeight.bold,fontSize:28))])),
  const Divider(height:30),detailRow('Payment ID','PAY-${p['id']}'),detailRow('Date & time',dateTimeText(p['created'])),detailRow('Received from',received),detailRow('Customer ID',(p['customer_id']??'Non-customer').toString()),detailRow('Payment category',(p['kind']??'Payment').toString()),detailRow('Payment method',(p['method']??'Cash').toString()),detailRow('Order ID',(p['order_id']??'Account payment').toString()),detailRow('Source',(p['source']??'—').toString()),detailRow('Purpose / details',(p['details']??'—').toString()),detailRow('Recorded by',(p['actor']??'Owner').toString()),detailRow('Last updated',dateTimeText(p['updated'])),
  ]));}
@@ -1110,7 +1146,7 @@ class _MoneyFormState extends State<MoneyForm>{
  await logAction('Recorded','Payment',id,'Amount: '+money(value));
  if(orderId!=null){final rows=await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId]);if(rows.isNotEmpty){final o=rows.first;final adv=(o['advance'] as num).toDouble()+value;final bal=((o['total'] as num).toDouble()-adv).clamp(0,double.infinity).toDouble();await AppDb.instance.db.update('orders',{'advance':adv,'balance':bal,'updated':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);}}
  final payment=(await AppDb.instance.db.query('payments',where:'id=?',whereArgs:[id])).first;final receipt=await createPaymentReceiptImage(payment,await readSettings());
- if(mounted)await showDialog<void>(context:c,builder:(dc)=>AlertDialog(title:const Text('Payment recorded'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Payment receipt with shop logo has been saved on this phone. You can share it now or share it again from Payment History.'),const SizedBox(height:10),ConstrainedBox(constraints:const BoxConstraints(maxHeight:250),child:Image.file(receipt))]),actions:[TextButton(onPressed:()async{await Share.shareXFiles([XFile(receipt.path)],text:'Payment receipt PAY-$id');},child:const Text('Share receipt')),TextButton(onPressed:()=>notifyUser(dc,'Receipt is saved on this phone.'),child:const Text('Saved receipt')),FilledButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done'))]));
+ if(mounted)await showDialog<void>(context:c,builder:(dc)=>AlertDialog(title:const Text('Payment recorded'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Payment receipt with shop logo has been saved on this phone. You can share it now or share it again from Payment History.'),const SizedBox(height:10),ConstrainedBox(constraints:const BoxConstraints(maxHeight:250),child:Image.file(receipt))]),actions:[TextButton(onPressed:()async{await sharePaymentReceipt(payment);},child:const Text('Share receipt')),TextButton(onPressed:()=>notifyUser(dc,'Receipt is saved on this phone.'),child:const Text('Saved receipt')),FilledButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done'))]));
  }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}final expenseId=await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'details':details.text.trim(),'actor':'Owner'});await logAction('Created','Expense',expenseId,title.text+' · '+details.text.trim());}
  if(mounted)Navigator.pop(c);
  },child:const Text('Save')),
