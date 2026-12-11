@@ -500,7 +500,6 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     '              Please visit again.',
   ];
   final painters = <TextPainter>[];
-  var height = 24.0;
   for (var i = 0; i < lines.length; i++) {
     final style = (i == 0 || i == 4 || i >= lines.length - 2)
         ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
@@ -508,7 +507,6 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center)
       ..layout(maxWidth: width - pad * 2);
     painters.add(painter);
-    height += painter.height + 5;
   }
   final logoPath = (settings['logo_path'] ?? '').trim();
   ui.Image? logoImage;
@@ -521,7 +519,6 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     } catch (_) {}
   }
   const logoBoxHeight = 104.0;
-  height += 28 + (logoImage == null ? 0 : logoBoxHeight);
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
   canvas.drawColor(Colors.white, BlendMode.src);
@@ -567,8 +564,8 @@ Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,St
  if((payment['details']??'').toString().trim().isNotEmpty)'DETAILS: ${payment['details']}',
  '------------------------------------------------','          THANK YOU FOR YOUR PAYMENT!'
  ];
- final painters=<TextPainter>[];var height=24.0;
- for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:width-pad*2);painters.add(tp);height+=tp.height+5;}
+ final painters=<TextPainter>[];
+ for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:width-pad*2);painters.add(tp);}
  final rec=ui.PictureRecorder();final canvas=Canvas(rec);canvas.drawColor(Colors.white,BlendMode.src);var y=18.0;
  final lp=settings['logo_path']??'';
  if(lp.isNotEmpty&&File(lp).existsSync()){try{final codec=await ui.instantiateImageCodec(await File(lp).readAsBytes(),targetWidth:150);final frame=await codec.getNextFrame();final im=frame.image;canvas.drawImageRect(im,Rect.fromLTWH(0,0,im.width.toDouble(),im.height.toDouble()),Rect.fromLTWH((width-150)/2,y,150,90),Paint()..filterQuality=FilterQuality.high);y+=100;im.dispose();codec.dispose();}catch(_){}}
