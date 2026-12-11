@@ -732,20 +732,7 @@ class _DashboardState extends State<Dashboard> {
                     ? Image.file(File(shopLogo), fit: BoxFit.contain)
                     : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'serif'))),
               ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('TAILOR MASTER PRO', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: navy, fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: .4)),
-                    SizedBox(height: 3),
-                    Text('Your tailoring workspace', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.black54, fontSize: 11)),
-                  ],
-                ),
-              ),
+              const Spacer(),
             ]),
             const SizedBox(height: 10),
             Row(
