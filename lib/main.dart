@@ -54,7 +54,7 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 9,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 10,
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,subtotal REAL,discount REAL,discount_note TEXT,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT,created TEXT,updated TEXT)');
@@ -120,6 +120,9 @@ class AppDb {
           if(!cols.any((c)=>c['name']=='discount')) await d.execute('ALTER TABLE orders ADD COLUMN discount REAL NOT NULL DEFAULT 0');
           if(!cols.any((c)=>c['name']=='discount_note')) await d.execute("ALTER TABLE orders ADD COLUMN discount_note TEXT NOT NULL DEFAULT ''");
           await d.execute('UPDATE orders SET subtotal=total WHERE subtotal=0');
+        }
+        if(oldVersion < 10){
+          for(final table in ['payments','expenses']){final cols=await d.rawQuery('PRAGMA table_info($table)');if(!cols.any((x)=>x['name']=='actor'))await d.execute('ALTER TABLE $table ADD COLUMN actor TEXT');if(table=='expenses'&&!cols.any((x)=>x['name']=='details'))await d.execute('ALTER TABLE expenses ADD COLUMN details TEXT');}
         }
         if(oldVersion < 9){
           for(final spec in <String,List<String>>{'customers':['created','updated'],'orders':['created','updated'],'stock':['created','updated'],'expenses':['updated'],'measurements':['updated'],'payments':['updated'],'designs':['created','updated'],'workers':['created','updated']}.entries){final cols=await d.rawQuery('PRAGMA table_info(${spec.key})');for(final col in spec.value){if(!cols.any((x)=>x['name']==col)){await d.execute('ALTER TABLE ${spec.key} ADD COLUMN $col TEXT');}}}
@@ -969,8 +972,8 @@ class _GenericFormState extends State<GenericForm>{
 
 class AccountsPage extends StatefulWidget{const AccountsPage({super.key});@override State<AccountsPage> createState()=>_AccountsPageState();}
 class _AccountsPageState extends State<AccountsPage>{
-  double paid=0,spent=0; List<Map<String,Object?>> payments=[];
-  Future<void> load()async{paid=await AppDb.instance.sum('payments');spent=await AppDb.instance.sum('expenses');payments=await AppDb.instance.rows('payments');if(mounted)setState((){});}
+  double paid=0,spent=0; List<Map<String,Object?>> payments=[],expenses=[];
+  Future<void> load()async{paid=await AppDb.instance.sum('payments');spent=await AppDb.instance.sum('expenses');payments=await AppDb.instance.rows('payments');expenses=await AppDb.instance.rows('expenses');if(mounted)setState((){});}
   @override void initState(){super.initState();load();}
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Payments and expenses')),body:ListView(padding:const EdgeInsets.all(16),children:[
@@ -985,16 +988,33 @@ class _AccountsPageState extends State<AccountsPage>{
   ]));
 }
 
-class MoneyForm extends StatefulWidget{final bool isPayment;const MoneyForm({super.key,required this.isPayment});@override State<MoneyForm> createState()=>_MoneyFormState();}
+
+class PaymentDetailsPage extends StatelessWidget{
+ final Map<String,Object?> payment; const PaymentDetailsPage({super.key,required this.payment});
+ @override Widget build(BuildContext c){final p=payment;final received=(p['payer_name']??'Unknown payer').toString();return Scaffold(appBar:AppBar(title:const Text('Payment details'),actions:[IconButton(icon:const Icon(Icons.share),onPressed:()async{final file=await createPaymentReceiptImage(p,await readSettings());await Share.shareXFiles([XFile(file.path)],text:'Payment receipt PAY-${p['id']}');})]),body:ListView(padding:const EdgeInsets.all(16),children:[
+ Center(child:Column(children:[Text(received,style:const TextStyle(fontSize:26,fontWeight:FontWeight.bold),textAlign:TextAlign.center),const SizedBox(height:8),const Text('RECEIVED',style:TextStyle(color:Colors.green,fontWeight:FontWeight.bold,fontSize:16)),Text(money(p['amount'] as num),style:const TextStyle(color:Colors.green,fontWeight:FontWeight.bold,fontSize:28))])),
+ const Divider(height:30),detailRow('Payment ID','PAY-${p['id']}'),detailRow('Date & time',dateTimeText(p['created'])),detailRow('Received from',received),detailRow('Customer ID',(p['customer_id']??'Non-customer').toString()),detailRow('Payment category',(p['kind']??'Payment').toString()),detailRow('Payment method',(p['method']??'Cash').toString()),detailRow('Order ID',(p['order_id']??'Account payment').toString()),detailRow('Source',(p['source']??'—').toString()),detailRow('Purpose / details',(p['details']??'—').toString()),detailRow('Recorded by',(p['actor']??'Owner').toString()),detailRow('Last updated',dateTimeText(p['updated'])),
+ ]));}
+}
+class ExpenseDetailsPage extends StatelessWidget{
+ final Map<String,Object?> expense; const ExpenseDetailsPage({super.key,required this.expense});
+ @override Widget build(BuildContext c){final e=expense;return Scaffold(appBar:AppBar(title:const Text('Expense details')),body:ListView(padding:const EdgeInsets.all(16),children:[
+ Center(child:Column(children:[Text((e['title']??'Expense').toString(),style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold),textAlign:TextAlign.center),const SizedBox(height:8),const Text('EXPENSE',style:TextStyle(color:Colors.red,fontWeight:FontWeight.bold,fontSize:16)),Text('-${money(e['amount'] as num)}',style:const TextStyle(color:Colors.red,fontWeight:FontWeight.bold,fontSize:28))])),
+ const Divider(height:30),detailRow('Expense ID','EXP-${e['id']}'),detailRow('Date & time',dateTimeText(e['created'])),detailRow('Expense title',(e['title']??'—').toString()),detailRow('Category / used for',(e['category']??'—').toString()),detailRow('Details',(e['details']??'—').toString()),detailRow('Recorded by',(e['actor']??'Owner').toString()),detailRow('Last updated',dateTimeText(e['updated'])),
+ ]));}
+}
+Widget detailRow(String label,String value)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(label,style:const TextStyle(fontWeight:FontWeight.w600)),subtitle:Text(value,style:const TextStyle(fontSize:16)));
+
+class MoneyForm extends StatefulWidget{final bool isPayment;final int? initialCustomerId;const MoneyForm({super.key,required this.isPayment,this.initialCustomerId});@override State<MoneyForm> createState()=>_MoneyFormState();}
 class _MoneyFormState extends State<MoneyForm>{
  final title=TextEditingController(),amount=TextEditingController(),payer=TextEditingController(),source=TextEditingController(),details=TextEditingController();
  String category='Other income',method='Cash',payerType='Customer';int? customerId,orderId;
  List<Map<String,Object?>> customers=[],orders=[];
  @override void initState(){super.initState();_load();}
- Future<void> _load()async{customers=await AppDb.instance.rows('customers');orders=await AppDb.instance.rows('orders');if(mounted)setState((){});}
+ Future<void> _load()async{customers=await AppDb.instance.rows('customers');orders=await AppDb.instance.rows('orders');if(widget.initialCustomerId!=null){customerId=widget.initialCustomerId;payerType='Customer';final matches=customers.where((x)=>x['id']==customerId);if(matches.isNotEmpty)payer.text=matches.first['name'].toString();}if(mounted)setState((){});}
  List<Map<String,Object?>> get linkedOrders=>orders.where((o)=>customerId!=null&&o['customer_id']==customerId).toList();
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text(widget.isPayment?'Record payment':'Record expense')),body:ListView(padding:const EdgeInsets.all(16),children:[
- if(!widget.isPayment)TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),
+ if(!widget.isPayment)...[TextField(controller:title,decoration:const InputDecoration(labelText:'Expense title')),TextField(controller:details,decoration:const InputDecoration(labelText:'Expense details / kis kaam mein use huay?'),maxLines:2)],
  if(widget.isPayment)...[
  const Text('Payment received from',style:TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
  DropdownButtonFormField<String>(value:payerType,decoration:const InputDecoration(labelText:'Payer type'),items:const [DropdownMenuItem(value:'Customer',child:Text('Customer')),DropdownMenuItem(value:'Other',child:Text('Non-customer / other source'))],onChanged:(v)=>setState((){payerType=v??'Customer';customerId=null;orderId=null;payer.clear();})),
@@ -1017,12 +1037,12 @@ class _MoneyFormState extends State<MoneyForm>{
  if(payerType=='Customer'&&customerId==null){await notifyUser(c,'Please select the customer.');return;}
  if(payerType=='Customer'&&linkedOrders.isNotEmpty&&orderId==null){await notifyUser(c,'Select the order this payment belongs to.');return;}
  if(payerType=='Other'&&(payer.text.trim().isEmpty||source.text.trim().isEmpty)){await notifyUser(c,'Enter payer name and payment source.');return;}
- final id=await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':orderId,'payer_name':payer.text.trim(),'source':payerType=='Customer'?'Customer':source.text.trim(),'details':details.text.trim()});
+ final id=await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':orderId,'payer_name':payer.text.trim(),'source':payerType=='Customer'?'Customer':source.text.trim(),'details':details.text.trim(),'actor':'Owner'});
  await logAction('Recorded','Payment',id,'Amount: '+money(value));
  if(orderId!=null){final rows=await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId]);if(rows.isNotEmpty){final o=rows.first;final adv=(o['advance'] as num).toDouble()+value;final bal=((o['total'] as num).toDouble()-adv).clamp(0,double.infinity).toDouble();await AppDb.instance.db.update('orders',{'advance':adv,'balance':bal,'updated':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);}}
  final payment=(await AppDb.instance.db.query('payments',where:'id=?',whereArgs:[id])).first;final receipt=await createPaymentReceiptImage(payment,await readSettings());
  if(mounted)await showDialog<void>(context:c,builder:(dc)=>AlertDialog(title:const Text('Payment recorded'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Payment receipt with shop logo has been saved on this phone. You can share it now or share it again from Payment History.'),const SizedBox(height:10),ConstrainedBox(constraints:const BoxConstraints(maxHeight:250),child:Image.file(receipt))]),actions:[TextButton(onPressed:()async{await Share.shareXFiles([XFile(receipt.path)],text:'Payment receipt PAY-$id');},child:const Text('Share receipt')),TextButton(onPressed:()=>notifyUser(dc,'Receipt is saved on this phone.'),child:const Text('Saved receipt')),FilledButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done'))]));
- }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}final expenseId=await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});await logAction('Created','Expense',expenseId,title.text);}
+ }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}final expenseId=await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'details':details.text.trim(),'actor':'Owner'});await logAction('Created','Expense',expenseId,title.text+' · '+details.text.trim());}
  if(mounted)Navigator.pop(c);
  },child:const Text('Save')),
  ]));
