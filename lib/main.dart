@@ -505,10 +505,10 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     final style = (i == 0 || i == 4 || i >= lines.length - 2)
         ? const TextStyle(fontSize: 25, color: Colors.black, fontWeight: FontWeight.bold, fontFamily: 'monospace')
         : const TextStyle(fontSize: 22, color: Colors.black, fontFamily: 'monospace');
-    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr)
+    final painter = TextPainter(text: TextSpan(text: lines[i], style: style), textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center)
       ..layout(maxWidth: width - pad * 2);
     painters.add(painter);
-    height += painter.height + 12;
+    height += painter.height + 5;
   }
   final logoPath = (settings['logo_path'] ?? '').trim();
   ui.Image? logoImage;
@@ -537,11 +537,11 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     logoImage.dispose();
   }
   for (final painter in painters) {
-    painter.paint(canvas, Offset(pad, y));
-    y += painter.height + 12;
+    painter.paint(canvas, Offset((width - painter.width) / 2, y));
+    y += painter.height + 5;
   }
   final picture = recorder.endRecording();
-  final image = await picture.toImage(width.toInt(), height.ceil());
+  final image = await picture.toImage(width.toInt(), (y + 12).ceil());
   final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
   image.dispose();
   final dir = await getApplicationDocumentsDirectory();
@@ -568,12 +568,12 @@ Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,St
  '------------------------------------------------','          THANK YOU FOR YOUR PAYMENT!'
  ];
  final painters=<TextPainter>[];var height=24.0;
- for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);painters.add(tp);height+=tp.height+12;}
+ for(var i=0;i<lines.length;i++){final st=(i==0||i==4||i==lines.length-1)?const TextStyle(fontSize:25,color:Colors.black,fontWeight:FontWeight.bold,fontFamily:'monospace'):const TextStyle(fontSize:22,color:Colors.black,fontFamily:'monospace');final tp=TextPainter(text:TextSpan(text:lines[i],style:st),textDirection:ui.TextDirection.ltr,textAlign:TextAlign.center)..layout(maxWidth:width-pad*2);painters.add(tp);height+=tp.height+5;}
  final rec=ui.PictureRecorder();final canvas=Canvas(rec);canvas.drawColor(Colors.white,BlendMode.src);var y=18.0;
  final lp=settings['logo_path']??'';
  if(lp.isNotEmpty&&File(lp).existsSync()){try{final codec=await ui.instantiateImageCodec(await File(lp).readAsBytes(),targetWidth:150);final frame=await codec.getNextFrame();final im=frame.image;canvas.drawImageRect(im,Rect.fromLTWH(0,0,im.width.toDouble(),im.height.toDouble()),Rect.fromLTWH((width-150)/2,y,150,90),Paint()..filterQuality=FilterQuality.high);y+=100;im.dispose();codec.dispose();}catch(_){}}
- for(final tp in painters){tp.paint(canvas,Offset(pad,y));y+=tp.height+12;}
- final pic=rec.endRecording();final img=await pic.toImage(width.toInt(),(height+y).ceil());final bytes=await img.toByteData(format:ui.ImageByteFormat.png);img.dispose();
+ for(final tp in painters){tp.paint(canvas,Offset((width-tp.width)/2,y));y+=tp.height+5;}
+ final pic=rec.endRecording();final img=await pic.toImage(width.toInt(),(y+12).ceil());final bytes=await img.toByteData(format:ui.ImageByteFormat.png);img.dispose();
  final dir=await getApplicationDocumentsDirectory();final file=File(p.join(dir.path,'Payment_Receipt_${payment['id']}.png'));await file.writeAsBytes(bytes!.buffer.asUint8List(),flush:true);return file;
 }
 
@@ -749,37 +749,40 @@ class _DashboardState extends State<Dashboard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              Container(
-                width: 54, height: 54,
-                decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(14)),
-                clipBehavior: Clip.antiAlias,
-                child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
-                    ? Image.file(File(shopLogo), fit: BoxFit.contain)
-                    : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'serif'))),
-              ),
-              const Spacer(),
-            ]),
-            const SizedBox(height: 10),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(13)),
+                  clipBehavior: Clip.antiAlias,
+                  child: shopLogo.isNotEmpty && File(shopLogo).existsSync()
+                      ? Image.file(File(shopLogo), fit: BoxFit.contain)
+                      : const Center(child: Text('MT', style: TextStyle(color: gold, fontSize: 21, fontWeight: FontWeight.bold, fontFamily: 'serif'))),
+                ),
+                const Spacer(),
                 IconButton.filledTonal(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'Open Tailor AI',
                   onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AiAssistantPage())),
                   icon: const Icon(Icons.auto_awesome),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 3),
                 IconButton.filledTonal(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'Search and filter records',
                   onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
                   icon: const Icon(Icons.search),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 5),
                 Flexible(
                   child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                      visualDensity: VisualDensity.compact,
+                    ),
                     onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const OrderForm())),
-                    icon: const Icon(Icons.add, size: 18),
+                    icon: const Icon(Icons.add, size: 17),
                     label: const Text('New order', maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
