@@ -661,7 +661,7 @@ class AnalogClockPainter extends CustomPainter{
  @override void paint(Canvas canvas,Size size){
  final c=Offset(size.width/2,size.height/2),r=size.width*.47;
  canvas.drawCircle(c,r,Paint()..color=Colors.white.withOpacity(.16)..maskFilter=const MaskFilter.blur(BlurStyle.normal,4));
- canvas.drawCircle(c,r,Paint()..shader=const LinearGradient(colors:[Color(0xFFFFFFFF),Color(0xFFE8EDF5)]).createShader(Rect.fromCircle(center:c,r:r)));
+ canvas.drawCircle(c,r,Paint()..shader=const LinearGradient(colors:[Color(0xFFFFFFFF),Color(0xFFE8EDF5)]).createShader(Rect.fromCircle(center:c,radius:r)));
  canvas.drawCircle(c,r,Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=3);
  canvas.drawCircle(c,r*.88,Paint()..color=color.withOpacity(.14)..style=PaintingStyle.stroke..strokeWidth=1);
  for(int i=0;i<60;i++){
