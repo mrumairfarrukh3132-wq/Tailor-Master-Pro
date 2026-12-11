@@ -710,8 +710,15 @@ class _CustomerProfileState extends State<CustomerProfile>{
    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.65,children:[
     stat('Total bills',money(total),Icons.receipt,violet),stat('Received',money(paid),Icons.payments,Colors.green),
     stat('Discount',money(discounts),Icons.discount,Colors.blue),stat('Remaining',money(balance),Icons.account_balance_wallet,Colors.deepOrange)]),
-   FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>_load()),icon:const Icon(Icons.add_card),label:const Text('Record payment')),
+   FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MoneyForm(isPayment:true,initialCustomerId:cid))).then((_)=>_load()),icon:const Icon(Icons.add_card),label:const Text('Receive payment')),
    OutlinedButton.icon(onPressed:_share,icon:const Icon(Icons.share),label:const Text('Share complete customer statement')),
+   const SizedBox(height:12),const Text('Customer account sections',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+   Wrap(spacing:8,runSpacing:8,children:[
+    ActionChip(avatar:const Icon(Icons.payments,color:Colors.green),label:const Text('Payments'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CustomerRecordsPage(customer:widget.customer,section:'Payments'))).then((_)=>_load())),
+    ActionChip(avatar:const Icon(Icons.straighten),label:const Text('Measurements'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CustomerRecordsPage(customer:widget.customer,section:'Measurements'))).then((_)=>_load())),
+    ActionChip(avatar:const Icon(Icons.receipt_long),label:const Text('Orders'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CustomerRecordsPage(customer:widget.customer,section:'Orders'))).then((_)=>_load())),
+    ActionChip(avatar:const Icon(Icons.history),label:const Text('Activity'),onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CustomerRecordsPage(customer:widget.customer,section:'Activity'))).then((_)=>_load())),
+   ]),
    const Divider(),const Text('Orders and remaining amounts',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
    if(orders.isEmpty)const Text('No orders yet.'),
    ...orders.map((o)=>Card(child:ExpansionTile(title:Text('${o['number']} · ${o['item']}'),subtitle:Text('Bill ${money(o['total'] as num)} · Due ${money(o['balance'] as num)}'),children:[
@@ -729,6 +736,23 @@ class _CustomerProfileState extends State<CustomerProfile>{
    if(measurements.isEmpty)const Text('No saved measurements for this customer.'),
    ...measurements.map((m)=>MeasurementRecordCard(record:m,customerName:widget.customer['name'].toString(),onEdit:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(recordId:m['id'] as int))).then((_)=>_load()))),
   ]));
+}
+
+
+class CustomerRecordsPage extends StatefulWidget{
+ final Map<String,Object?> customer;final String section;
+ const CustomerRecordsPage({super.key,required this.customer,required this.section});
+ @override State<CustomerRecordsPage> createState()=>_CustomerRecordsPageState();
+}
+class _CustomerRecordsPageState extends State<CustomerRecordsPage>{
+ List<Map<String,Object?>> rows=[];int get cid=>widget.customer['id'] as int;
+ @override void initState(){super.initState();_load();}
+ Future<void> _load()async{final table=widget.section=='Payments'?'payments':widget.section=='Measurements'?'measurements':widget.section=='Orders'?'orders':'audit_logs';if(table=='audit_logs'){rows=await AppDb.instance.db.query(table,where:'entity_id=? AND entity=?',whereArgs:[cid,'Customer'],orderBy:'id DESC');}else{rows=await AppDb.instance.db.query(table,where:'customer_id=?',whereArgs:[cid],orderBy:'id DESC');}if(mounted)setState((){});}
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:Text('${widget.customer['name']} · ${widget.section}'),actions:widget.section=='Payments'?[IconButton(icon:const Icon(Icons.add_card),tooltip:'Receive payment',onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MoneyForm(isPayment:true,initialCustomerId:cid))).then((_)=>_load()))]:[]),
+ body:widget.section=='Payments'?ListView(children:rows.map((p)=>Card(child:ListTile(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>PaymentDetailsPage(payment:p))),title:Text((p['payer_name']??widget.customer['name']).toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),subtitle:Text('${p['kind']??'Payment'} · ${p['method']??'Cash'} · ${dateTimeText(p['created'])}'),leading:const Icon(Icons.arrow_downward,color:Colors.green),trailing:Text('RECEIVED\n${money(p['amount'] as num)}',textAlign:TextAlign.end,style:const TextStyle(color:Colors.green,fontWeight:FontWeight.bold))))).toList())
+ :widget.section=='Measurements'?ListView(children:rows.map((m)=>MeasurementRecordCard(record:m,customerName:widget.customer['name'].toString(),onEdit:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(recordId:m['id'] as int))).then((_)=>_load()))).toList())
+ :widget.section=='Orders'?ListView(children:rows.map((o)=>Card(child:ListTile(title:Text('${o['number']} · ${o['item']}'),subtitle:Text('Bill ${money(o['total'] as num)} · Balance ${money(o['balance'] as num)} · ${dateTimeText(o['created'])}'),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:o)))))).toList())
+ :ListView(children:rows.map((r)=>ListTile(title:Text('${r['action']} · ${r['entity']}'),subtitle:Text('${r['details']??''} · ${dateTimeText(r['created'])}'))).toList()));
 }
 
 class MeasurementsPage extends StatefulWidget {
@@ -984,7 +1008,10 @@ class _AccountsPageState extends State<AccountsPage>{
     FilledButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:true))).then((_)=>load()),child:const Text('Record payment')),
     OutlinedButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const MoneyForm(isPayment:false))).then((_)=>load()),child:const Text('Record expense')),
     const Divider(height:28),const Text('Payment history',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
-    ...payments.map((p)=>Card(child:ListTile(title:Text(money(p['amount'] as num)+' · ${p['kind']??''}'),subtitle:Text('${p['payer_name']??'—'} · ${p['source']??'—'} · ${dateText(p['created'])}'),trailing:IconButton(tooltip:'Share receipt again',icon:const Icon(Icons.share),onPressed:()async{final file=await createPaymentReceiptImage(p,await readSettings());await Share.shareXFiles([XFile(file.path)],text:'Payment receipt PAY-${p['id']}');})))),
+    ...payments.map((p)=>Card(child:ListTile(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>PaymentDetailsPage(payment:p))),title:Text((p['payer_name']??'Unknown payer').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),subtitle:Text('${p['kind']??'Payment'} · ${p['method']??'Cash'} · ${dateTimeText(p['created'])}'),leading:const Icon(Icons.arrow_downward,color:Colors.green),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Text('RECEIVED',style:TextStyle(color:Colors.green,fontWeight:FontWeight.bold,fontSize:10)),Text(money(p['amount'] as num),style:const TextStyle(color:Colors.green,fontWeight:FontWeight.bold))])))),
+    const Divider(height:28),const Text('Expense history',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+    ...expenses.map((e)=>Card(child:ListTile(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ExpenseDetailsPage(expense:e))),title:Text((e['title']??'Expense').toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),subtitle:Text('${e['category']??'Other'} · ${dateTimeText(e['created'])}'),leading:const Icon(Icons.arrow_upward,color:Colors.red),trailing:Column(mainAxisAlignment:MainAxisAlignment.center,children:[const Text('EXPENSE',style:TextStyle(color:Colors.red,fontWeight:FontWeight.bold,fontSize:10)),Text('-${money(e['amount'] as num)}',style:const TextStyle(color:Colors.red,fontWeight:FontWeight.bold))])))),
+
   ]));
 }
 
