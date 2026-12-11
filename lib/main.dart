@@ -309,7 +309,7 @@ class _AiAssistantPageState extends State<AiAssistantPage>{
  Future<void> _initVoice()async{
   try{
    await _tts.setSpeechRate(.46);await _tts.setPitch(1);await _tts.setVolume(1);
-   await _tts.setLanguage('ur-PK');
+   try{await _tts.setLanguage('ur-PK');}catch(_){try{await _tts.setLanguage('en-US');}catch(_){}}
    final ok=await _speech.initialize(onStatus:(v){if(mounted)setState(()=>_listening=v=='listening');},onError:(e){if(mounted)setState(()=>_error='Microphone: '+e.errorMsg);});
    if(mounted)setState(()=>_speechReady=ok);
   }catch(_){}
@@ -322,6 +322,40 @@ class _AiAssistantPageState extends State<AiAssistantPage>{
   if(mounted)setState(()=>_listening=true);
  }
  Future<void> _speak(String text)async{try{await _speech.stop();await _tts.stop();await _tts.speak(text);}catch(e){if(mounted)setState(()=>_error='Voice unavailable: $e');}}
+ String? _offlineGuide(String q){
+  final x=q.toLowerCase();
+  if(x.contains('customer')&&(x.contains('add')||x.contains('create')||x.contains('naya')||x.contains('kaise'))){
+   return 'Naya customer add karne ke liye:\n1. Neeche Customers tab kholein.\n2. Add Customer (+) par tap karein.\n3. Customer ka naam aur available details fill karein.\n4. Save par tap karein. Customer ID/code app khud banati hai.';
+  }
+  if(x.contains('order')&&(x.contains('create')||x.contains('new')||x.contains('naya')||x.contains('kaise'))){
+   return 'Naya order banane ke liye:\n1. Home par New order dabayein, ya Orders tab kholein.\n2. New order par tap karein.\n3. Customer select karein.\n4. Garment/item, quantity, price aur delivery date enter karein.\n5. Notes zaroorat ke mutabiq likhein aur Save karein.\n6. Order details se receipt share kar sakte hain.';
+  }
+  if(x.contains('measurement')&&(x.contains('add')||x.contains('create')||x.contains('edit')||x.contains('kaise')||x.contains('nayi'))){
+   return 'Measurement add/edit karne ke liye:\n1. Measurements tab kholein.\n2. Create new dabayein.\n3. Customer, garment aur Inches/Centimeters select karein.\n4. Measurement fields fill karke Save karein.\n5. Edit ke liye saved measurement open karein aur Edit dabayein.\nFields badalne ke liye More > Manage measurement fields kholein.';
+  }
+  if(x.contains('expense')&&(x.contains('add')||x.contains('record')||x.contains('kaise'))){
+   return 'Expense save karne ke liye More > Payments and expenses kholein, Expenses section mein Add expense dabayein, title/category/amount/details enter karein aur Save karein.';
+  }
+  if(x.contains('stock')&&(x.contains('add')||x.contains('kaise')||x.contains('naya'))){
+   return 'Stock add karne ke liye Stock tab > Add stock dabayein. Item name, category, quantity, unit aur low-stock level enter karke Save karein.';
+  }
+  if(x.contains('backup')&&(x.contains('kaise')||x.contains('export')||x.contains('import'))){
+   return 'Backup ke liye More > Backup kholein aur Export backup use karein. Doosre phone par app install karke isi section se Import karein. Backup file ki extra copy safe jagah rakhein.';
+  }
+  if(x.contains('search')&&(x.contains('kaise')||x.contains('customer')||x.contains('record'))){
+   return 'Home screen par magnifying-glass Search icon dabayein. Naam, phone, order/bill ID ya record ka lafz likhein. Filter aur date options se results narrow kar sakte hain.';
+  }
+  if(x.contains('receipt')&&(x.contains('share')||x.contains('whatsapp')||x.contains('kaise'))){
+   return 'Order receipt ke liye Orders list ya Order details mein share icon dabayein. Payment receipt ke liye payment details khol kar share karein. WhatsApp khule to customer chat select karke Send dabayein.';
+  }
+  if(x.contains('payment')&&(x.contains('add')||x.contains('receive')||x.contains('kaise'))){
+   return 'Payment record karne ke liye More > Payments and expenses kholein. Payment/Receive money option mein customer/order, amount aur payment method enter karke Save karein.';
+  }
+  if(x.contains('setting')&&(x.contains('shop')||x.contains('currency')||x.contains('logo')||x.contains('kaise'))){
+   return 'Shop details, logo, contact, currency, language aur theme ke liye More > Shop settings kholein. Required setting change karke Save karein.';
+  }
+  return null;
+ }
  Future<void> _configureKey()async{
   final ctrl=TextEditingController(text:await _geminiVault.read(key:'gemini_api_key')??'');
   if(!mounted){ctrl.dispose();return;}
@@ -342,6 +376,8 @@ class _AiAssistantPageState extends State<AiAssistantPage>{
  }
  Future<void> _send([String? preset])async{
   final question=(preset??_input.text).trim();if(question.isEmpty||_busy)return;
+  final guide=_offlineGuide(question);
+  if(guide!=null){setState((){_messages.add({'role':'user','text':question});_messages.add({'role':'ai','text':guide});_input.clear();});await _speak(guide);return;}
   if(_listening){await _speech.stop();_listening=false;}
   final key=(await _geminiVault.read(key:'gemini_api_key')??'').replaceAll(RegExp(r'\s+'),'');
   if(key.isEmpty){await _configureKey();return;}
