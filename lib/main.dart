@@ -23,6 +23,7 @@ Future<void> main() async {
   appCurrency = settings['currency'] ?? 'PKR';
   appLanguage = settings['language'] ?? 'English';
   appThemeMode.value = settings['theme'] == 'Dark' ? ThemeMode.dark : ThemeMode.light;
+  appAccentColor.value = clockThemeColors[settings['clock_theme'] ?? 'Classic'] ?? navy;
   runApp(const TailorApp());
 }
 const navy = Color(0xFF14213D);
@@ -32,6 +33,8 @@ final fmt = NumberFormat('#,##0.00');
 String appCurrency = 'PKR';
 String appLanguage = 'English';
 final ValueNotifier<ThemeMode> appThemeMode = ValueNotifier(ThemeMode.light);
+const Map<String,Color> clockThemeColors = {'Classic':navy,'Ocean':Color(0xFF075985),'Royal':Color(0xFF5B21B6),'Emerald':Color(0xFF065F46),'Sunset':Color(0xFF9A3412)};
+final ValueNotifier<Color> appAccentColor = ValueNotifier(navy);
 String money(num value) => appCurrency + ' ' + fmt.format(value);
 
 List<String> defaultMeasurementFields(String garment) {
@@ -579,16 +582,19 @@ class TailorApp extends StatelessWidget {
   @override
   Widget build(BuildContext c) => ValueListenableBuilder<ThemeMode>(
     valueListenable: appThemeMode,
-    builder: (context, mode, _) => MaterialApp(
-      title: 'Tailor Master Pro', debugShowCheckedModeBanner: false, themeMode: mode,
-      theme: ThemeData(useMaterial3: true, brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(seedColor: violet, primary: navy, secondary: gold),
-        scaffoldBackgroundColor: const Color(0xFFF5F6FA),
-        appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white),
-        cardTheme: CardThemeData(color: Colors.white, elevation: 1, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+    builder: (context, mode, _) => ValueListenableBuilder<Color>(
+      valueListenable: appAccentColor,
+      builder: (context, accent, __) => MaterialApp(
+        title: 'Tailor Master Pro', debugShowCheckedModeBanner: false, themeMode: mode,
+        theme: ThemeData(useMaterial3: true, brightness: Brightness.light,
+          colorScheme: ColorScheme.fromSeed(seedColor: accent, primary: accent, secondary: gold),
+          scaffoldBackgroundColor: const Color(0xFFF5F6FA),
+          appBarTheme: AppBarTheme(backgroundColor: accent, foregroundColor: Colors.white),
+          cardTheme: CardThemeData(color: Colors.white, elevation: 1, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+        ),
+        darkTheme: ThemeData(useMaterial3:true, brightness:Brightness.dark, colorScheme:ColorScheme.fromSeed(seedColor:accent,primary:accent,secondary:gold,brightness:Brightness.dark),appBarTheme:AppBarTheme(backgroundColor:accent,foregroundColor:Colors.white)),
+        home: Directionality(textDirection:(appLanguage=='Urdu'||appLanguage=='Arabic')?ui.TextDirection.rtl:ui.TextDirection.ltr,child:const MainTabs()),
       ),
-      darkTheme: ThemeData(useMaterial3:true, brightness:Brightness.dark, colorScheme:ColorScheme.fromSeed(seedColor:violet,brightness:Brightness.dark)),
-      home: Directionality(textDirection:(appLanguage=='Urdu'||appLanguage=='Arabic')?ui.TextDirection.rtl:ui.TextDirection.ltr,child:const MainTabs()),
     ),
   );
 }
@@ -622,31 +628,57 @@ class _MainTabsState extends State<MainTabs>{
 
 class ClockPanel extends StatefulWidget { const ClockPanel({super.key}); @override State<ClockPanel> createState()=>_ClockPanelState(); }
 class _ClockPanelState extends State<ClockPanel>{
- String theme='Classic';
- final themes=<String,Color>{'Classic':navy,'Ocean':const Color(0xFF075985),'Royal':const Color(0xFF5B21B6),'Emerald':const Color(0xFF065F46),'Sunset':const Color(0xFF9A3412)};
+ String theme='Classic',shopName='Tailor Master Pro';
+ final themes=clockThemeColors;
  @override void initState(){super.initState();_load();}
- Future<void> _load()async{final x=await AppDb.instance.db.query('settings',where:'key=?',whereArgs:['clock_theme']);if(x.isNotEmpty&&mounted)setState(()=>theme=(x.first['value']??'Classic').toString());}
- Future<void> _choose(String v)async{setState(()=>theme=v);await AppDb.instance.db.insert('settings',{'key':'clock_theme','value':v},conflictAlgorithm:ConflictAlgorithm.replace);}
+ Future<void> _load()async{
+  final rows=await AppDb.instance.db.query('settings',where:'key IN (?,?)',whereArgs:['clock_theme','shop']);
+  final values={for(final r in rows)r['key'].toString():r['value']?.toString()??''};
+  if(!mounted)return;
+  setState((){
+   theme=themes.containsKey(values['clock_theme'])?values['clock_theme']!:'Classic';
+   shopName=values['shop']?.trim().isNotEmpty==true?values['shop']!.trim():'Tailor Master Pro';
+  });
+  appAccentColor.value=themes[theme]??navy;
+ }
+ Future<void> _choose(String v)async{
+  setState(()=>theme=v);
+  appAccentColor.value=themes[v]??navy;
+  await AppDb.instance.db.insert('settings',{'key':'clock_theme','value':v},conflictAlgorithm:ConflictAlgorithm.replace);
+ }
  @override Widget build(BuildContext c)=>StreamBuilder<DateTime>(stream:Stream<DateTime>.periodic(const Duration(seconds:1),(_)=>DateTime.now()),initialData:DateTime.now(),builder:(c,s){
  final now=s.data??DateTime.now();final col=themes[theme]??navy;
- return Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(gradient:LinearGradient(colors:[col,col.withOpacity(.78)]),borderRadius:BorderRadius.circular(22),boxShadow:[BoxShadow(color:col.withOpacity(.2),blurRadius:12,offset:const Offset(0,5))]),child:Column(children:[
- Row(children:[const Icon(Icons.schedule,color:Colors.white70),const SizedBox(width:7),const Expanded(child:Text('LIVE CLOCK',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold,letterSpacing:1))),DropdownButtonHideUnderline(child:DropdownButton<String>(value:theme,dropdownColor:col,iconEnabledColor:Colors.white,style:const TextStyle(color:Colors.white),items:themes.keys.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)_choose(v);} ))]),
- const SizedBox(height:12),Row(children:[
- Expanded(child:Column(children:[const Text('DIGITAL',style:TextStyle(color:Colors.white70,fontSize:10)),const SizedBox(height:5),Text(DateFormat('hh:mm:ss').format(now),style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.bold,fontFeatures:[ui.FontFeature.tabularFigures()])),Text(DateFormat('EEEE, dd MMM yyyy').format(now),style:const TextStyle(color:Colors.white70,fontSize:10))])),
- Container(width:1,height:82,color:Colors.white24),const SizedBox(width:12),
- Expanded(child:Column(children:[const Text('ANALOG',style:TextStyle(color:Colors.white70,fontSize:10)),const SizedBox(height:4),SizedBox(width:84,height:84,child:CustomPaint(painter:AnalogClockPainter(now,col)))]))
+ return Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[col,col.withOpacity(.88),col.withOpacity(.72)]),borderRadius:BorderRadius.circular(24),border:Border.all(color:Colors.white.withOpacity(.22)),boxShadow:[BoxShadow(color:col.withOpacity(.28),blurRadius:18,offset:const Offset(0,7))]),child:Column(children:[
+ Row(children:[const Icon(Icons.access_time_rounded,color:Colors.white70),const SizedBox(width:8),Expanded(child:Text(shopName,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w800,letterSpacing:.3))),DropdownButtonHideUnderline(child:DropdownButton<String>(value:theme,dropdownColor:col,iconEnabledColor:Colors.white,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600),items:themes.keys.map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v){if(v!=null)_choose(v);} ))]),
+ const SizedBox(height:15),Row(children:[
+ Expanded(child:Column(children:[const Text('LIVE TIME',style:TextStyle(color:Colors.white70,fontSize:10,fontWeight:FontWeight.w700,letterSpacing:1.4)),const SizedBox(height:6),Text(DateFormat('hh:mm:ss').format(now),style:const TextStyle(color:Colors.white,fontSize:27,fontWeight:FontWeight.w800,fontFeatures:[ui.FontFeature.tabularFigures()])),Text(DateFormat('EEEE, dd MMM yyyy').format(now),style:const TextStyle(color:Colors.white70,fontSize:11))])),
+ Container(width:1,height:104,color:Colors.white30),const SizedBox(width:14),
+ Expanded(child:Column(children:[const Text('ANALOG',style:TextStyle(color:Colors.white70,fontSize:10,fontWeight:FontWeight.w700,letterSpacing:1.4)),const SizedBox(height:6),SizedBox(width:104,height:104,child:CustomPaint(painter:AnalogClockPainter(now,col)))]))
  ])]));});
 }
 class AnalogClockPainter extends CustomPainter{
  final DateTime time;final Color color;AnalogClockPainter(this.time,this.color);
  @override void paint(Canvas canvas,Size size){
- final c=Offset(size.width/2,size.height/2),r=size.width*.46;
- canvas.drawCircle(c,r,Paint()..color=Colors.white);
- canvas.drawCircle(c,r,Paint()..color=Colors.white70..style=PaintingStyle.stroke..strokeWidth=2);
- for(int i=0;i<60;i++){final a=i*math.pi/30;final major=i%5==0;final p1=Offset(c.dx+(r-(major?9:5))*math.cos(a),c.dy+(r-(major?9:5))*math.sin(a));final p2=Offset(c.dx+(r-2)*math.cos(a),c.dy+(r-2)*math.sin(a));canvas.drawLine(p1,p2,Paint()..color=major?color:color.withOpacity(.35)..strokeWidth=major?2:1..strokeCap=StrokeCap.round);}
+ final c=Offset(size.width/2,size.height/2),r=size.width*.47;
+ canvas.drawCircle(c,r,Paint()..color=Colors.white.withOpacity(.16)..maskFilter=const MaskFilter.blur(BlurStyle.normal,4));
+ canvas.drawCircle(c,r,Paint()..shader=const LinearGradient(colors:[Color(0xFFFFFFFF),Color(0xFFE8EDF5)]).createShader(Rect.fromCircle(center:c,r:r)));
+ canvas.drawCircle(c,r,Paint()..color=Colors.white..style=PaintingStyle.stroke..strokeWidth=3);
+ canvas.drawCircle(c,r*.88,Paint()..color=color.withOpacity(.14)..style=PaintingStyle.stroke..strokeWidth=1);
+ for(int i=0;i<60;i++){
+  final a=i*math.pi/30-math.pi/2,major=i%5==0;
+  final p1=Offset(c.dx+(r-(major?11:6))*math.cos(a),c.dy+(r-(major?11:6))*math.sin(a));
+  final p2=Offset(c.dx+(r-3)*math.cos(a),c.dy+(r-3)*math.sin(a));
+  canvas.drawLine(p1,p2,Paint()..color=color.withOpacity(major?1:.28)..strokeWidth=major?2.2:1..strokeCap=StrokeCap.round);
+ }
+ for(int n=1;n<=12;n++){
+  final a=n*math.pi/6-math.pi/2,rad=r*.69;
+  final tp=TextPainter(text:TextSpan(text:'$n',style:TextStyle(color:color,fontSize:10,fontWeight:FontWeight.w800)),textDirection:ui.TextDirection.ltr)..layout();
+  tp.paint(canvas,Offset(c.dx+rad*math.cos(a)-tp.width/2,c.dy+rad*math.sin(a)-tp.height/2));
+ }
  final sec=time.second/60,min=(time.minute+sec)/60,hour=((time.hour%12)+min)/12;
- void hand(double f,double len,double w,Color col){final a=f*2*math.pi-math.pi/2;canvas.drawLine(c,Offset(c.dx+len*math.cos(a),c.dy+len*math.sin(a)),Paint()..color=col..strokeWidth=w..strokeCap=StrokeCap.round);}
- hand(hour,r*.48,4,color);hand(min,r*.68,2.8,color);hand(sec,r*.78,1.2,Colors.red);canvas.drawCircle(c,3,Paint()..color=Colors.red);
+ void hand(double f,double len,double w,Color col){final a=f*2*math.pi-math.pi/2;final end=Offset(c.dx+len*math.cos(a),c.dy+len*math.sin(a));canvas.drawLine(c,end,Paint()..color=col..strokeWidth=w..strokeCap=StrokeCap.round);}
+ hand(hour,r*.43,4.2,color);hand(min,r*.62,2.8,color);hand(sec,r*.72,1.35,const Color(0xFFE53935));
+ canvas.drawCircle(c,5,Paint()..color=color);canvas.drawCircle(c,2,Paint()..color=Colors.white);
  }
  @override bool shouldRepaint(covariant AnalogClockPainter old)=>old.time.second!=time.second||old.color!=color;
 }
