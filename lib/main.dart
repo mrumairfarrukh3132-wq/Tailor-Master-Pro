@@ -777,7 +777,7 @@ class _MeasurementEditorState extends State<MeasurementEditor>{
   for(final x in values.values){x.dispose();}values.clear();
   fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');
   if(fields.isEmpty&&garment.isNotEmpty){final defs=defaultMeasurementFields(garment);for(var i=0;i<defs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':garment,'name':defs[i],'position':i});}fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');}
-  for(final f in fields){final n=f['name'].toString();values[n]=TextEditingController(text:saved == null ? '' : (saved[n]?.toString() ?? ''):'');}
+  for(final f in fields){final n=f['name'].toString();values[n]=TextEditingController(text:saved == null ? '' : (saved[n]?.toString() ?? ''));}
   notes.text=saved == null ? '' : (saved['Notes']?.toString() ?? '');if(mounted)setState((){});
  }
  Future<void> _save()async{
