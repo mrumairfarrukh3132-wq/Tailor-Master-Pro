@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -181,6 +183,197 @@ Widget stat(String title, String value, IconData icon, Color color, {VoidCallbac
 ));
 
 Future<Map<String,String>> readSettings() async { final rows=await AppDb.instance.rows('settings'); return {for(final r in rows) r['key'].toString():r['value']?.toString()??''}; }
+
+const _geminiVault = FlutterSecureStorage();
+const _geminiModel = 'gemini-3.1-flash-lite';
+
+Future<String> _tailorAiContext(String question) async {
+  final db = AppDb.instance.db;
+  final q = question.toLowerCase();
+  final customers = await db.query('customers', orderBy:'name COLLATE NOCASE');
+  final tokens = q.split(RegExp(r'[^a-z0-9\u0600-\u06FF]+')).where((x)=>x.length>=3).toSet();
+  final matched = customers.where((c) {
+    final name=(c['name']??'').toString().toLowerCase();
+    final code=(c['customer_code']??'').toString().toLowerCase();
+    return tokens.any((t)=>name.contains(t)||code.contains(t)) || (name.length>=3&&q.contains(name));
+  }).take(3).toList();
+  final allOrders=await db.query('orders',orderBy:'id DESC');
+  final allPayments=await db.query('payments',orderBy:'id DESC');
+  final allExpenses=await db.query('expenses',orderBy:'id DESC');
+  final now=DateTime.now();
+  final today=DateFormat('yyyy-MM-dd').format(now);
+  final yesterday=DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days:1)));
+  final month=DateFormat('yyyy-MM').format(now);
+  List<Map<String,Object?>> dateOrders=allOrders;
+  List<Map<String,Object?>> datePayments=allPayments;
+  List<Map<String,Object?>> dateExpenses=allExpenses;
+  String period='all saved records';
+  if(q.contains('yesterday')||q.contains('kal')){
+    dateOrders=allOrders.where((x)=>(x['created']??'').toString().startsWith(yesterday)).toList();
+    datePayments=allPayments.where((x)=>(x['created']??'').toString().startsWith(yesterday)).toList();
+    dateExpenses=allExpenses.where((x)=>(x['created']??'').toString().startsWith(yesterday)).toList();
+    period='yesterday ' + yesterday;
+  } else if(q.contains('today')||q.contains('aaj')){
+    dateOrders=allOrders.where((x)=>(x['created']??'').toString().startsWith(today)).toList();
+    datePayments=allPayments.where((x)=>(x['created']??'').toString().startsWith(today)).toList();
+    dateExpenses=allExpenses.where((x)=>(x['created']??'').toString().startsWith(today)).toList();
+    period='today ' + today;
+  } else if(q.contains('this month')||q.contains('is mahine')||q.contains('mahine ki')){
+    dateOrders=allOrders.where((x)=>(x['created']??'').toString().startsWith(month)).toList();
+    datePayments=allPayments.where((x)=>(x['created']??'').toString().startsWith(month)).toList();
+    dateExpenses=allExpenses.where((x)=>(x['created']??'').toString().startsWith(month)).toList();
+    period='this month ' + month;
+  }
+  double total(List<Map<String,Object?>> rows,String key)=>rows.fold<double>(0,(s,r)=>s+((r[key] as num?)?.toDouble()??0));
+  final pending=allOrders.where((o){
+    final st=(o['status']??'').toString().toLowerCase();
+    return !['delivered','completed','cancelled','canceled'].contains(st);
+  }).toList();
+  final buf=StringBuffer();
+  buf.writeln('LOCAL TAILOR SHOP DATABASE CONTEXT. Current date: ' + today + '.');
+  buf.writeln('Customer count: ' + customers.length.toString() + '. Order count: ' + allOrders.length.toString() + '.');
+  buf.writeln('Order value for ' + period + ': ' + total(dateOrders,'total').toString() + ' ' + appCurrency + '; order count: ' + dateOrders.length.toString() + '.');
+  buf.writeln('Payments received for ' + period + ': ' + total(datePayments,'amount').toString() + ' ' + appCurrency + '; payment count: ' + datePayments.length.toString() + '.');
+  buf.writeln('Expenses for ' + period + ': ' + total(dateExpenses,'amount').toString() + ' ' + appCurrency + '; expense count: ' + dateExpenses.length.toString() + '.');
+  buf.writeln('Current outstanding balance: ' + total(allOrders,'balance').toString() + ' ' + appCurrency + '.');
+  buf.writeln('Orders not marked delivered/completed/cancelled: ' + pending.length.toString() + '.');
+  if(matched.isNotEmpty){
+    buf.writeln('\nMATCHED CUSTOMER RECORDS (phone, address and private notes are excluded):');
+    for(final c in matched){
+      final id=c['id'];
+      buf.writeln('\nCustomer: ' + (c['name']??'').toString() + '; customer ID: ' + (c['customer_code']??id).toString() + '.');
+      final os=allOrders.where((o)=>o['customer_id']==id).toList();
+      final ps=allPayments.where((p)=>p['customer_id']==id).toList();
+      final ms=await db.query('measurements',where:'customer_id=?',whereArgs:[id],orderBy:'id DESC');
+      buf.writeln('Orders: ' + os.length.toString() + '; order value: ' + total(os,'total').toString() + ' ' + appCurrency + '; remaining balance: ' + total(os,'balance').toString() + ' ' + appCurrency + '.');
+      for(final o in os.take(20)){
+        buf.writeln('Order #' + (o['number']??o['id']).toString() + ': item=' + (o['item']??'').toString() + '; qty=' + (o['qty']??'').toString() + '; total=' + (o['total']??'').toString() + '; advance=' + (o['advance']??'').toString() + '; balance=' + (o['balance']??'').toString() + '; status=' + (o['status']??'').toString() + '; delivery=' + (o['delivery']??'').toString() + '; created=' + (o['created']??'').toString() + '.');
+      }
+      buf.writeln('Payments recorded: ' + ps.length.toString() + '; total paid: ' + total(ps,'amount').toString() + ' ' + appCurrency + '.');
+      for(final p in ps.take(20)){buf.writeln('Payment: amount=' + (p['amount']??'').toString() + '; method=' + (p['method']??'').toString() + '; purpose=' + (p['kind']??'').toString() + '; date=' + (p['created']??'').toString() + '; order=' + (p['order_id']??'').toString() + '.');}
+      buf.writeln('Measurements:');
+      for(final m in ms.take(20)){buf.writeln((m['garment']??'').toString() + ' (' + (m['unit']??'').toString() + '): ' + (m['data']??'').toString() + '.');}
+    }
+  } else if(q.contains('customer list')||q.contains('all customers')||q.contains('tamam customer')||q.contains('customers ke naam')){
+    buf.writeln('\nCustomer names and codes:');
+    for(final c in customers.take(60)){buf.writeln((c['name']??'').toString() + ' (' + (c['customer_code']??c['id']).toString() + ')');}
+  }
+  if(q.contains('pending order')||q.contains('pending orders')||q.contains('kon kon se order')||q.contains('kaun se order')){
+    buf.writeln('\nPENDING ORDER LIST:');
+    for(final o in pending.take(40)){
+      final c=customers.where((x)=>x['id']==o['customer_id']).toList();
+      buf.writeln('Order #' + (o['number']??o['id']).toString() + '; customer=' + (c.isEmpty?'Unknown':c.first['name'].toString()) + '; item=' + (o['item']??'').toString() + '; balance=' + (o['balance']??'').toString() + '; status=' + (o['status']??'').toString() + '; delivery=' + (o['delivery']??'').toString() + '.');
+    }
+  }
+  return buf.toString();
+}
+
+class AiAssistantPage extends StatefulWidget {
+  const AiAssistantPage({super.key});
+  @override State<AiAssistantPage> createState()=>_AiAssistantPageState();
+}
+class _AiAssistantPageState extends State<AiAssistantPage> {
+  final _input=TextEditingController();
+  final _scroll=ScrollController();
+  final List<Map<String,String>> _messages=[];
+  bool _busy=false;
+  String _error='';
+  Future<void> _configureKey() async {
+    final ctrl=TextEditingController(text:await _geminiVault.read(key:'gemini_api_key')??'');
+    if(!mounted){ctrl.dispose();return;}
+    final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Connect Gemini AI'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('Google AI Studio se apni free Gemini API key banayein, phir yahan paste karein. API key kisi ke sath share na karein.'),
+        const SizedBox(height:12),
+        TextField(controller:ctrl,obscureText:true,decoration:const InputDecoration(labelText:'Gemini API key',hintText:'Paste your API key')),
+        const SizedBox(height:8),
+        const SelectableText('aistudio.google.com/app/apikey',style:TextStyle(color:violet)),
+      ]),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save key')),
+      ],
+    ));
+    if(saved==true&&ctrl.text.trim().isNotEmpty){
+      await _geminiVault.write(key:'gemini_api_key',value:ctrl.text.trim());
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Gemini API key saved securely on this device.')));
+    }
+    ctrl.dispose();
+  }
+  Future<bool> _confirmDataSharing() async {
+    if(await _geminiVault.read(key:'gemini_data_consent')=='yes')return true;
+    if(!mounted)return false;
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Customer data privacy'),
+      content:const Text('Aapke sawal ka jawab dene ke liye app sirf relevant local record (misal: customer name, order, payment ya measurement) Google Gemini ko bhejegi. Phone number, address aur private notes share nahi honge. Google ke free tier mein submitted content product improvement ke liye use ho sakta hai. Kya aap is data sharing ki ijazat dete hain?'),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not now')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Agree and continue')),
+      ],
+    ));
+    if(ok==true)await _geminiVault.write(key:'gemini_data_consent',value:'yes');
+    return ok==true;
+  }
+  Future<void> _send([String? preset]) async {
+    final question=(preset??_input.text).trim();
+    if(question.isEmpty||_busy)return;
+    final key=await _geminiVault.read(key:'gemini_api_key');
+    if(key==null||key.isEmpty){await _configureKey();return;}
+    final consent=await _confirmDataSharing();
+    if(!consent)return;
+    setState((){_messages.add({'role':'user','text':question});_input.clear();_busy=true;_error='';});
+    try{
+      final local=await _tailorAiContext(question);
+      final prompt='You are Tailor Master Pro AI Assistant for a single-owner tailoring shop in Pakistan. Reply in simple Roman Urdu unless the user writes in Urdu script or English. Be concise and accurate. Answer business questions ONLY from the LOCAL DATABASE CONTEXT below. Never invent customer names, balances, dates, measurements, payments or order statuses. If the requested detail is absent, say it is not saved or ask which customer they mean. Explain money in ' + appCurrency + '. You cannot change records; you are read-only.\n\nLOCAL DATABASE CONTEXT:\n' + local + '\n\nOWNER QUESTION:\n' + question;
+      final response=await http.post(
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent'),
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:jsonEncode({'contents':[{'role':'user','parts':[{'text':prompt}]}],'generationConfig':{'temperature':0.2,'maxOutputTokens':800}}),
+      ).timeout(const Duration(seconds:45));
+      if(response.statusCode!=200){
+        final body=jsonDecode(response.body);
+        final msg=(body is Map&&body['error'] is Map)?(body['error']['message']??'Gemini request failed').toString():'Gemini request failed (' + response.statusCode.toString() + ')';
+        throw Exception(msg);
+      }
+      final data=jsonDecode(response.body) as Map<String,dynamic>;
+      final candidates=(data['candidates'] as List?)??[];
+      final parts=candidates.isNotEmpty?(candidates.first['content']?['parts'] as List? ??[]):[];
+      final answer=parts.map((x)=>(x['text']??'').toString()).where((x)=>x.isNotEmpty).join('\n').trim();
+      if(answer.isEmpty)throw Exception('Gemini ne koi jawab nahi diya. Dobara koshish karein.');
+      if(mounted)setState(()=>_messages.add({'role':'ai','text':answer}));
+    }catch(e){
+      if(mounted)setState(()=>_error=e.toString().replaceFirst('Exception: ',''));
+    }finally{
+      if(mounted)setState(()=>_busy=false);
+      if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);
+    }
+  }
+  @override void dispose(){_input.dispose();_scroll.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('AI Assistant'),actions:[IconButton(tooltip:'Gemini API key',onPressed:_configureKey,icon:const Icon(Icons.key))]),
+    body:Column(children:[
+      Container(width:double.infinity,padding:const EdgeInsets.all(12),color:violet.withOpacity(.08),child:const Text('Apne customers, orders, payments aur measurements ke bare mein Roman Urdu mein poochein. Jawab app ke saved records se milega. Internet zaroori hai.',style:TextStyle(fontSize:12))),
+      Expanded(child:_messages.isEmpty?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(Icons.auto_awesome,size:54,color:violet),const SizedBox(height:12),
+        const Text('Assalam-o-Alaikum! Main aapka Tailor Shop AI Assistant hoon.',textAlign:TextAlign.center,style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+        const SizedBox(height:18),
+        for(final q in ['Ahmed ke kitne paise baqi hain?','Aaj kitne orders aaye?','Kis customer ka order pending hai?','Ali ki measurements batao.'])
+          Padding(padding:const EdgeInsets.only(bottom:8),child:ActionChip(label:Text(q),onPressed:()=>_send(q))),
+      ]))):ListView.builder(controller:_scroll,padding:const EdgeInsets.all(14),itemCount:_messages.length+(_busy?1:0),itemBuilder:(c,i){
+        if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()));
+        final m=_messages[i];final user=m['role']=='user';
+        return Align(alignment:user?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*.84),decoration:BoxDecoration(color:user?navy:Theme.of(c).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(16)),child:Text(m['text']??'',style:TextStyle(color:user?Colors.white:null))));
+      })),
+      if(_error.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_error,style:const TextStyle(color:Colors.red,fontSize:12))),
+      SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(children:[
+        Expanded(child:TextField(controller:_input,minLines:1,maxLines:4,textInputAction:TextInputAction.send,onSubmitted:(_)=>_send(),decoration:InputDecoration(hintText:'Apna sawal likhein...',filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide.none)))),
+        const SizedBox(width:8),IconButton.filled(onPressed:_busy?null:()=>_send(),icon:const Icon(Icons.send)),
+      ]))),
+    ]),
+  );
+}
+
 Future<Map<String,Object?>?> customerForOrder(Map<String,Object?> order) async { final id=order['customer_id']; if(id==null)return null; final rows=await AppDb.instance.db.query('customers',where:'id=?',whereArgs:[id]); return rows.isEmpty?null:rows.first; }
 String? whatsappPhone(String? raw) {
  if(raw==null||raw.trim().isEmpty)return null;
@@ -1021,6 +1214,7 @@ class MorePage extends StatelessWidget {
     onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>page)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Business tools')),body:ListView(children:[
+    link(c,'AI Assistant',Icons.auto_awesome,const AiAssistantPage()),
     link(c,'Design recipes',Icons.design_services,const GenericPage(table:'designs',title:'Design recipes')),
     link(c,'Worker records',Icons.engineering,const GenericPage(table:'workers',title:'Workers')),
     link(c,'Payments and expenses',Icons.account_balance,const AccountsPage()),
