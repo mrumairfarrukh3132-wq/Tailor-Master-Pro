@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -268,110 +270,126 @@ Future<String> _tailorAiContext(String question) async {
   return buf.toString();
 }
 
+const String _tailorAiKnowledge = '''
+You are Tailor AI, the master in-app guide for Tailor Master Pro, a single-owner offline-first tailoring shop app in Pakistan.
+Reply in simple Roman Urdu by default; follow the owner's language if they use Urdu script or English. Give clear numbered steps with exact menu names.
+APP MAP AND HELP:
+- Home: dashboard, live clock/theme, search, New order, Tailor AI. Dashboard cards open their records.
+- Orders tab: view/create orders, open order details, update statuses, share order receipts. Pending excludes Delivered and Cancelled.
+- Measurements tab: view all measurements; Create new; select customer, garment and unit (Inches/Centimeters), enter values and Save. Open a measurement to edit. More > Manage measurement fields edits fields per garment; More > Garment categories manages garment types.
+- Customers tab: customer profiles, customer code/ID, orders, payments and measurements. Use Add customer to create a profile and edit from its profile.
+- Stock tab: Add stock with item, category, quantity, unit and low-stock level.
+- More > Design recipes: save design records. More > Worker records: save worker records. More > Payments and expenses: record/view money received and expenses. More > Reports: business reports. More > Backup: export/import local backup. More > Shop settings: shop name, logo, contact/address, currency, language and theme.
+HOW TO:
+- Add customer: Customers tab > Add customer (+) > enter details > Save.
+- Create order: Home > New order or Orders > New order > select customer > choose item/garment, quantity, price, delivery date and notes > Save. Open order details to review/share receipt.
+- Measurements: Measurements > Create new > choose customer, garment and unit > fill measurements > Save. To edit, open the record and tap Edit. Customize fields at More > Manage measurement fields.
+- Payment: More > Payments and expenses > Payments/Receive money > choose customer/order, amount and method > Save. Review payment history in customer account.
+- Expense: More > Payments and expenses > Expenses > Add expense > enter title/category/amount/details > Save.
+- Stock: Stock > Add stock > enter item/category/quantity/unit/minimum level > Save.
+- Search: Home magnifying-glass icon > type customer, phone, order/bill ID or record term; use filter and date.
+- Receipt: order list/details > share icon. Payment details > share payment receipt. WhatsApp may open the customer chat; press Send. Otherwise use Android share sheet.
+- Settings: More > Shop settings. Backup: More > Backup > export; on another phone install app and Import.
+DATA RULES:
+For actual sales, balances, customer records, pending orders, payments, expenses and measurements, use ONLY LOCAL DATABASE CONTEXT below. Never invent values. If missing, say not saved or ask which customer. You are read-only; never claim to change records. Do not ask for API keys/passwords. Be honest about features not listed here.
+''';
+
 class AiAssistantPage extends StatefulWidget {
-  const AiAssistantPage({super.key});
-  @override State<AiAssistantPage> createState()=>_AiAssistantPageState();
+ const AiAssistantPage({super.key});
+ @override State<AiAssistantPage> createState()=>_AiAssistantPageState();
 }
-class _AiAssistantPageState extends State<AiAssistantPage> {
-  final _input=TextEditingController();
-  final _scroll=ScrollController();
-  final List<Map<String,String>> _messages=[];
-  bool _busy=false;
-  String _error='';
-  Future<void> _configureKey() async {
-    final ctrl=TextEditingController(text:await _geminiVault.read(key:'gemini_api_key')??'');
-    if(!mounted){ctrl.dispose();return;}
-    final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Connect Gemini AI'),
-      content:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Text('Google AI Studio se apni free Gemini API key banayein, phir yahan paste karein. API key kisi ke sath share na karein.'),
-        const SizedBox(height:12),
-        TextField(controller:ctrl,obscureText:true,decoration:const InputDecoration(labelText:'Gemini API key',hintText:'Paste your API key')),
-        const SizedBox(height:8),
-        const SelectableText('aistudio.google.com/app/apikey',style:TextStyle(color:violet)),
-      ]),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save key')),
-      ],
-    ));
-    if(saved==true&&ctrl.text.trim().isNotEmpty){
-      await _geminiVault.write(key:'gemini_api_key',value:ctrl.text.trim());
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Gemini API key saved securely on this device.')));
-    }
-    ctrl.dispose();
-  }
-  Future<bool> _confirmDataSharing() async {
-    if(await _geminiVault.read(key:'gemini_data_consent')=='yes')return true;
-    if(!mounted)return false;
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Customer data privacy'),
-      content:const Text('Aapke sawal ka jawab dene ke liye app sirf relevant local record (misal: customer name, order, payment ya measurement) Google Gemini ko bhejegi. Phone number, address aur private notes share nahi honge. Google ke free tier mein submitted content product improvement ke liye use ho sakta hai. Kya aap is data sharing ki ijazat dete hain?'),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not now')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Agree and continue')),
-      ],
-    ));
-    if(ok==true)await _geminiVault.write(key:'gemini_data_consent',value:'yes');
-    return ok==true;
-  }
-  Future<void> _send([String? preset]) async {
-    final question=(preset??_input.text).trim();
-    if(question.isEmpty||_busy)return;
-    final key=await _geminiVault.read(key:'gemini_api_key');
-    if(key==null||key.isEmpty){await _configureKey();return;}
-    final consent=await _confirmDataSharing();
-    if(!consent)return;
-    setState((){_messages.add({'role':'user','text':question});_input.clear();_busy=true;_error='';});
-    try{
-      final local=await _tailorAiContext(question);
-      final prompt='You are Tailor Master Pro AI Assistant for a single-owner tailoring shop in Pakistan. Reply in simple Roman Urdu unless the user writes in Urdu script or English. Be concise and accurate. Answer business questions ONLY from the LOCAL DATABASE CONTEXT below. Never invent customer names, balances, dates, measurements, payments or order statuses. If the requested detail is absent, say it is not saved or ask which customer they mean. Explain money in ' + appCurrency + '. You cannot change records; you are read-only.\n\nLOCAL DATABASE CONTEXT:\n' + local + '\n\nOWNER QUESTION:\n' + question;
-      final response=await http.post(
-        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent'),
-        headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:jsonEncode({'contents':[{'role':'user','parts':[{'text':prompt}]}],'generationConfig':{'temperature':0.2,'maxOutputTokens':800}}),
-      ).timeout(const Duration(seconds:45));
-      if(response.statusCode!=200){
-        final body=jsonDecode(response.body);
-        final msg=(body is Map&&body['error'] is Map)?(body['error']['message']??'Gemini request failed').toString():'Gemini request failed (' + response.statusCode.toString() + ')';
-        throw Exception(msg);
-      }
-      final data=jsonDecode(response.body) as Map<String,dynamic>;
-      final candidates=(data['candidates'] as List?)??[];
-      final parts=candidates.isNotEmpty?(candidates.first['content']?['parts'] as List? ??[]):[];
-      final answer=parts.map((x)=>(x['text']??'').toString()).where((x)=>x.isNotEmpty).join('\n').trim();
-      if(answer.isEmpty)throw Exception('Gemini ne koi jawab nahi diya. Dobara koshish karein.');
-      if(mounted)setState(()=>_messages.add({'role':'ai','text':answer}));
-    }catch(e){
-      if(mounted)setState(()=>_error=e.toString().replaceFirst('Exception: ',''));
-    }finally{
-      if(mounted)setState(()=>_busy=false);
-      if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);
-    }
-  }
-  @override void dispose(){_input.dispose();_scroll.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('AI Assistant'),actions:[IconButton(tooltip:'Gemini API key',onPressed:_configureKey,icon:const Icon(Icons.key))]),
-    body:Column(children:[
-      Container(width:double.infinity,padding:const EdgeInsets.all(12),color:violet.withOpacity(.08),child:const Text('Apne customers, orders, payments aur measurements ke bare mein Roman Urdu mein poochein. Jawab app ke saved records se milega. Internet zaroori hai.',style:TextStyle(fontSize:12))),
-      Expanded(child:_messages.isEmpty?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Icon(Icons.auto_awesome,size:54,color:violet),const SizedBox(height:12),
-        const Text('Assalam-o-Alaikum! Main aapka Tailor Shop AI Assistant hoon.',textAlign:TextAlign.center,style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
-        const SizedBox(height:18),
-        for(final q in ['Ahmed ke kitne paise baqi hain?','Aaj kitne orders aaye?','Kis customer ka order pending hai?','Ali ki measurements batao.'])
-          Padding(padding:const EdgeInsets.only(bottom:8),child:ActionChip(label:Text(q),onPressed:()=>_send(q))),
-      ]))):ListView.builder(controller:_scroll,padding:const EdgeInsets.all(14),itemCount:_messages.length+(_busy?1:0),itemBuilder:(c,i){
-        if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()));
-        final m=_messages[i];final user=m['role']=='user';
-        return Align(alignment:user?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*.84),decoration:BoxDecoration(color:user?navy:Theme.of(c).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(16)),child:Text(m['text']??'',style:TextStyle(color:user?Colors.white:null))));
-      })),
-      if(_error.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_error,style:const TextStyle(color:Colors.red,fontSize:12))),
-      SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(12,8,12,12),child:Row(children:[
-        Expanded(child:TextField(controller:_input,minLines:1,maxLines:4,textInputAction:TextInputAction.send,onSubmitted:(_)=>_send(),decoration:InputDecoration(hintText:'Apna sawal likhein...',filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide.none)))),
-        const SizedBox(width:8),IconButton.filled(onPressed:_busy?null:()=>_send(),icon:const Icon(Icons.send)),
-      ]))),
-    ]),
-  );
+class _AiAssistantPageState extends State<AiAssistantPage>{
+ final _input=TextEditingController(),_scroll=ScrollController();
+ final List<Map<String,String>> _messages=[];
+ final FlutterTts _tts=FlutterTts();
+ final stt.SpeechToText _speech=stt.SpeechToText();
+ bool _busy=false,_listening=false,_speechReady=false;
+ String _error='';
+ @override void initState(){super.initState();_initVoice();}
+ Future<void> _initVoice()async{
+  try{
+   await _tts.setSpeechRate(.46);await _tts.setPitch(1);await _tts.setVolume(1);
+   await _tts.setLanguage('ur-PK');
+   final ok=await _speech.initialize(onStatus:(v){if(mounted)setState(()=>_listening=v=='listening');},onError:(e){if(mounted)setState(()=>_error='Microphone: '+e.errorMsg);});
+   if(mounted)setState(()=>_speechReady=ok);
+  }catch(_){}
+ }
+ Future<void> _toggleMic()async{
+  if(_listening){await _speech.stop();if(mounted)setState(()=>_listening=false);return;}
+  if(!_speechReady){final ok=await _speech.initialize();if(!ok){setState(()=>_error='Microphone permission allow karein.');return;}_speechReady=true;}
+  setState(()=>_error='');
+  await _speech.listen(listenFor:const Duration(seconds:45),pauseFor:const Duration(seconds:4),onResult:(r){if(mounted)setState(()=>_input.text=r.recognizedWords);});
+  if(mounted)setState(()=>_listening=true);
+ }
+ Future<void> _speak(String text)async{try{await _speech.stop();await _tts.stop();await _tts.speak(text);}catch(e){if(mounted)setState(()=>_error='Voice unavailable: $e');}}
+ Future<void> _configureKey()async{
+  final ctrl=TextEditingController(text:await _geminiVault.read(key:'gemini_api_key')??'');
+  if(!mounted){ctrl.dispose();return;}
+  final saved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Connect Gemini AI'),content:Column(mainAxisSize:MainAxisSize.min,children:[
+   const Text('Google AI Studio se Gemini API key banayein aur yahan paste karein. Is key ko kisi ke sath share na karein.'),
+   const SizedBox(height:12),TextField(controller:ctrl,obscureText:true,decoration:const InputDecoration(labelText:'Gemini API key')),
+   const SizedBox(height:8),const SelectableText('aistudio.google.com/app/apikey',style:TextStyle(color:violet)),
+  ]),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save key'))]));
+  if(saved==true&&ctrl.text.trim().isNotEmpty){await _geminiVault.write(key:'gemini_api_key',value:ctrl.text.replaceAll(RegExp(r'\s+'),''));if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('API key saved securely on this device.')));}
+  ctrl.dispose();
+ }
+ Future<bool> _confirmDataSharing()async{
+  if(await _geminiVault.read(key:'gemini_data_consent')=='yes')return true;
+  if(!mounted)return false;
+  final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Customer data privacy'),content:const Text('Jawab ke liye app sirf relevant local record (customer name, order, payment ya measurement) Google Gemini ko bhejegi. Phone, address aur private notes share nahi honge. Google ki data policy check karein. Ijazat dete hain?'),actions:[
+   TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Not now')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Agree and continue'))]));
+  if(ok==true)await _geminiVault.write(key:'gemini_data_consent',value:'yes');return ok==true;
+ }
+ Future<void> _send([String? preset])async{
+  final question=(preset??_input.text).trim();if(question.isEmpty||_busy)return;
+  if(_listening){await _speech.stop();_listening=false;}
+  final key=(await _geminiVault.read(key:'gemini_api_key')??'').replaceAll(RegExp(r'\s+'),'');
+  if(key.isEmpty){await _configureKey();return;}
+  if(!await _confirmDataSharing())return;
+  setState((){_messages.add({'role':'user','text':question});_input.clear();_busy=true;_error='';});
+  try{
+   final local=await _tailorAiContext(question);
+   final prompt=_tailorAiKnowledge+'\n\nLOCAL DATABASE CONTEXT:\n'+local+'\n\nOWNER QUESTION:\n'+question;
+   final response=await http.post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$_geminiModel:generateContent'),
+    headers:{'Content-Type':'application/json','x-goog-api-key':key},
+    body:jsonEncode({'contents':[{'role':'user','parts':[{'text':prompt}]}],'generationConfig':{'temperature':0.2,'maxOutputTokens':1200}})).timeout(const Duration(seconds:45));
+   if(response.statusCode!=200){final body=jsonDecode(response.body);final msg=(body is Map&&body['error'] is Map)?(body['error']['message']??'Gemini request failed').toString():'Gemini request failed ('+response.statusCode.toString()+')';throw Exception(msg);}
+   final data=jsonDecode(response.body) as Map<String,dynamic>;final candidates=(data['candidates'] as List?)??[];
+   final parts=candidates.isNotEmpty?(candidates.first['content']?['parts'] as List? ??[]):[];
+   final answer=parts.map((x)=>(x['text']??'').toString()).where((x)=>x.isNotEmpty).join('\n').trim();
+   if(answer.isEmpty)throw Exception('Gemini ne jawab nahi diya. Dobara koshish karein.');
+   if(mounted){setState(()=>_messages.add({'role':'ai','text':answer}));await _speak(answer);}
+  }catch(e){if(mounted)setState(()=>_error=e.toString().replaceFirst('Exception: ',''));}
+  finally{if(mounted)setState(()=>_busy=false);if(_scroll.hasClients)_scroll.animateTo(_scroll.position.maxScrollExtent,duration:const Duration(milliseconds:250),curve:Curves.easeOut);}
+ }
+ @override void dispose(){_input.dispose();_scroll.dispose();_speech.stop();_tts.stop();super.dispose();}
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Tailor AI'),actions:[
+  IconButton(tooltip:'Stop voice',onPressed:()=>_tts.stop(),icon:const Icon(Icons.volume_off)),
+  IconButton(tooltip:'Gemini API key',onPressed:_configureKey,icon:const Icon(Icons.key)),
+ ]),body:Column(children:[
+  Container(width:double.infinity,padding:const EdgeInsets.all(12),color:violet.withOpacity(.08),child:const Text('Main Tailor Master Pro ka master guide hoon. App ka tareeqa poochein ya saved customers, orders, payments aur measurements ke bare mein sawal karein. Mic se bol sakte hain aur jawab sun sakte hain.',style:TextStyle(fontSize:12))),
+  Expanded(child:_messages.isEmpty?Center(child:Padding(padding:const EdgeInsets.all(22),child:Column(mainAxisSize:MainAxisSize.min,children:[
+   const Icon(Icons.auto_awesome,size:54,color:violet),const SizedBox(height:12),
+   const Text('Assalam-o-Alaikum! Main Tailor AI hoon.',textAlign:TextAlign.center,style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+   const SizedBox(height:8),const Text('App ke kisi bhi feature ka tareeqa poochein. Mic dabakar bol bhi sakte hain.',textAlign:TextAlign.center),
+   const SizedBox(height:18),
+   for(final q in ['Naya customer kaise add karun?','Naya order kaise banega?','Aaj kitne orders aaye?','Ahmed ki measurements batao?'])
+    Padding(padding:const EdgeInsets.only(bottom:8),child:ActionChip(label:Text(q),onPressed:()=>_send(q))),
+  ]))):ListView.builder(controller:_scroll,padding:const EdgeInsets.all(14),itemCount:_messages.length+(_busy?1:0),itemBuilder:(ctx,i){
+   if(i==_messages.length)return const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()));
+   final m=_messages[i],user=m['role']=='user';
+   return Align(alignment:user?Alignment.centerRight:Alignment.centerLeft,child:Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),constraints:BoxConstraints(maxWidth:MediaQuery.of(ctx).size.width*.88),decoration:BoxDecoration(color:user?navy:Theme.of(ctx).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(16)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(m['text']??'',style:TextStyle(color:user?Colors.white:null)),
+    if(!user)Align(alignment:Alignment.centerRight,child:IconButton(tooltip:'Jawab sunain',onPressed:()=>_speak(m['text']??''),icon:const Icon(Icons.volume_up))),
+   ])));
+  })),
+  if(_error.isNotEmpty)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Text(_error,style:const TextStyle(color:Colors.red,fontSize:12))),
+  SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(10,8,10,12),child:Row(children:[
+   IconButton.filledTonal(tooltip:_listening?'Stop listening':'Speak question',onPressed:_busy?null:_toggleMic,icon:Icon(_listening?Icons.mic:Icons.mic_none,color:_listening?Colors.red:null)),
+   const SizedBox(width:6),Expanded(child:TextField(controller:_input,minLines:1,maxLines:4,textInputAction:TextInputAction.send,onSubmitted:(_)=>_send(),decoration:InputDecoration(hintText:_listening?'Bol kar sawal poochein...':'Apna sawal likhein...',filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide.none)))),
+   const SizedBox(width:6),IconButton.filled(onPressed:_busy?null:()=>_send(),icon:const Icon(Icons.send)),
+  ]))),
+ ]));
 }
 
 Future<Map<String,Object?>?> customerForOrder(Map<String,Object?> order) async { final id=order['customer_id']; if(id==null)return null; final rows=await AppDb.instance.db.query('customers',where:'id=?',whereArgs:[id]); return rows.isEmpty?null:rows.first; }
@@ -645,6 +663,12 @@ class _DashboardState extends State<Dashboard> {
             Text('TAILOR MASTER PRO', style: TextStyle(color: navy, fontWeight: FontWeight.bold, letterSpacing: 1)),
             Text('Your tailoring workspace', style: TextStyle(color: Colors.black54, fontSize: 12)),
           ])),
+          IconButton.filledTonal(
+            tooltip: 'Open Tailor AI',
+            onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AiAssistantPage())),
+            icon: const Icon(Icons.auto_awesome),
+          ),
+          const SizedBox(width: 5),
           IconButton.filledTonal(
             tooltip: 'Search and filter records',
             onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SearchPage())),
@@ -1220,7 +1244,7 @@ class MorePage extends StatelessWidget {
     onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>page)));
   @override
   Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Business tools')),body:ListView(children:[
-    link(c,'AI Assistant',Icons.auto_awesome,const AiAssistantPage()),
+    link(c,'Tailor AI',Icons.auto_awesome,const AiAssistantPage()),
     link(c,'Design recipes',Icons.design_services,const GenericPage(table:'designs',title:'Design recipes')),
     link(c,'Worker records',Icons.engineering,const GenericPage(table:'workers',title:'Workers')),
     link(c,'Payments and expenses',Icons.account_balance,const AccountsPage()),
