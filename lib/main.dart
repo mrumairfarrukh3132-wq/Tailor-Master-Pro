@@ -664,6 +664,55 @@ class _CustomerFormState extends State<CustomerForm> {
   ]));
 }
 
+Future<File> createCustomerStatementImage(Map<String,Object?> customer,List<Map<String,Object?>> orders,List<Map<String,Object?>> payments,double total,double discounts,double paid,double balance,Map<String,String> settings) async {
+ const width=680.0,pad=34.0;
+ final shop=(settings['shop']?.trim().isNotEmpty==true?settings['shop']!.trim():'TAILOR MASTER PRO').toUpperCase();
+ final lines=<String>[
+  shop,
+  if((settings['address']??'').trim().isNotEmpty) settings['address']!.trim(),
+  if((settings['phone']??'').trim().isNotEmpty) 'Phone: ${settings['phone']!.trim()}',
+  'CUSTOMER ACCOUNT STATEMENT','================================================',
+  'CUSTOMER: ${customer['name']??'—'}','CUSTOMER ID: ${customer['customer_code']??'—'}',
+  'PHONE: ${customer['phone']??'—'}','DATE: ${DateFormat('dd MMM yyyy · hh:mm a').format(DateTime.now())}',
+  '------------------------------------------------','TOTAL BILLS:          ${money(total)}',
+  'DISCOUNT:             ${money(discounts)}','PAYMENTS RECEIVED:    ${money(paid)}',
+  'TOTAL REMAINING:      ${money(balance)}','================================================','ORDER-WISE DETAIL',
+  ...orders.expand((o)=>[
+   '${o['number']??'Order'}  -  ${o['item']??'Stitching'}',
+   'Bill: ${money((o['total'] as num?)??0)}',
+   'Paid: ${money(((o['total'] as num?)??0)-((o['balance'] as num?)??0))}   Due: ${money((o['balance'] as num?)??0)}',
+   if(((o['discount'] as num?)??0)>0) 'Discount: ${money((o['discount'] as num?)??0)}  (${o['discount_note']??'No reason'})',
+   '------------------------------------------------',
+  ]),
+  'PAYMENT HISTORY',
+  ...payments.map((p)=>'${dateTimeText(p['created'])} | ${money((p['amount'] as num?)??0)} | ${p['method']??'Cash'} | Order ID: ${p['order_id']??'Account'}'),
+  if(payments.isEmpty) 'No payments recorded.','================================================','Thank you for choosing us.',
+ ];
+ final painters=<TextPainter>[];var height=42.0;
+ for(var i=0;i<lines.length;i++){
+  final strong=i==0||i==3||i==15||i==16||i==lines.length-1;
+  final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:strong?27:21,color:Colors.black,fontWeight:strong?FontWeight.bold:FontWeight.w500)),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);
+  painters.add(tp);height+=tp.height+13;
+ }
+ final logoPath=(settings['logo_path']??'').trim();ui.Image? logo;
+ if(logoPath.isNotEmpty&&await File(logoPath).exists()){try{final codec=await ui.instantiateImageCodec(await File(logoPath).readAsBytes(),targetWidth:220);final frame=await codec.getNextFrame();logo=frame.image;codec.dispose();}catch(_){}}
+ if(logo!=null)height+=112;
+ final recorder=ui.PictureRecorder();final canvas=Canvas(recorder);
+ canvas.drawColor(Colors.white,BlendMode.src);
+ canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(12,12,width-24,height-24),const Radius.circular(18)),Paint()..color=const Color(0xFFF3F4F6));
+ var y=30.0;
+ if(logo!=null){final iw=logo.width.toDouble(),ih=logo.height.toDouble(),scale=math.min(190/iw,84/ih),dw=iw*scale,dh=ih*scale;canvas.drawImageRect(logo,Rect.fromLTWH(0,0,iw,ih),Rect.fromLTWH((width-dw)/2,y,dw,dh),Paint()..filterQuality=FilterQuality.high);y+=104;logo.dispose();}
+ for(var i=0;i<painters.length;i++){
+  final received=lines[i].startsWith('PAYMENTS RECEIVED:'),due=lines[i].startsWith('TOTAL REMAINING:');
+  if(received||due){canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(pad-8,y-4,width-pad*2+16,painters[i].height+8),const Radius.circular(8)),Paint()..color=received?const Color(0xFFE5F5EC):const Color(0xFFFFE9E7));final tp=TextPainter(text:TextSpan(text:lines[i],style:TextStyle(fontSize:21,fontWeight:FontWeight.bold,color:received?const Color(0xFF168447):const Color(0xFFC62828))),textDirection:ui.TextDirection.ltr)..layout(maxWidth:width-pad*2);tp.paint(canvas,Offset(pad,y));}
+  else{painters[i].paint(canvas,Offset(pad,y));}
+  y+=painters[i].height+13;
+ }
+ final picture=recorder.endRecording();final image=await picture.toImage(width.toInt(),height.ceil());final data=await image.toByteData(format:ui.ImageByteFormat.png);image.dispose();
+ final dir=await getApplicationDocumentsDirectory();final safe=(customer['customer_code']??customer['id']??'customer').toString().replaceAll(RegExp(r'[^A-Za-z0-9_-]'),'_');
+ final file=File(p.join(dir.path,'Customer_Statement_$safe.png'));await file.writeAsBytes(data!.buffer.asUint8List(),flush:true);return file;
+}
+
 class CustomerProfile extends StatefulWidget {
  final Map<String,Object?> customer;
  const CustomerProfile({super.key,required this.customer});
@@ -685,23 +734,9 @@ class _CustomerProfileState extends State<CustomerProfile>{
   if(mounted)setState((){});
  }
  Future<void> _share()async{
-  final shop=(await readSettings())['shop']??'Tailor Master Pro';
-  final b=StringBuffer('CUSTOMER ACCOUNT STATEMENT\n$shop\n');
-  b.writeln('Customer: ${widget.customer['name']}');
-  b.writeln('ID: ${widget.customer['customer_code']??cid} | Phone: ${widget.customer['phone']??'—'}');
-  b.writeln('TOTAL BILLS: ${money(total)}');
-  b.writeln('DISCOUNT: ${money(discounts)}');
-  b.writeln('PAYMENTS RECEIVED: ${money(paid)}');
-  b.writeln('TOTAL REMAINING: ${money(balance)}');
-  b.writeln('\nORDER-WISE DETAIL');
-  for(final o in orders){
-   b.writeln('\n${o['number']} - ${o['item']}');
-   b.writeln('Bill: ${money(o['total'] as num)} | Paid: ${money((o['total'] as num)-(o['balance'] as num))} | Due: ${money(o['balance'] as num)}');
-   if(((o['discount'] as num?)??0)>0)b.writeln('Discount: ${money(o['discount'] as num)} (${o['discount_note']??''})');
-  }
-  b.writeln('\nPAYMENT HISTORY');
-  for(final p in payments){b.writeln('${dateTimeText(p['created'])}: ${money(p['amount'] as num)} · ${p['method']??'Cash'} · Order ID ${p['order_id']??'Account'}');}
-  await Share.share(b.toString(),subject:'Customer account statement');
+  final settings=await readSettings();
+  final file=await createCustomerStatementImage(widget.customer,orders,payments,total,discounts,paid,balance,settings);
+  await Share.shareXFiles([XFile(file.path)],text:'Customer account statement · ${widget.customer['name']}');
  }
  @override Widget build(BuildContext c)=>Scaffold(
   appBar:AppBar(title:Text(widget.customer['name'].toString(),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:_share,icon:const Icon(Icons.share))]),
