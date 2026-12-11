@@ -704,7 +704,7 @@ class _CustomerProfileState extends State<CustomerProfile>{
   await Share.share(b.toString(),subject:'Customer account statement');
  }
  @override Widget build(BuildContext c)=>Scaffold(
-  appBar:AppBar(title:Text(widget.customer['name'].toString()),actions:[IconButton(onPressed:_share,icon:const Icon(Icons.share))]),
+  appBar:AppBar(title:Text(widget.customer['name'].toString(),style:const TextStyle(fontSize:21,fontWeight:FontWeight.bold)),actions:[IconButton(onPressed:_share,icon:const Icon(Icons.share))]),
   body:ListView(padding:const EdgeInsets.all(14),children:[
    ListTile(title:Text('Customer ID: ${widget.customer['customer_code']??cid}'),subtitle:Text('Phone: ${widget.customer['phone']??'—'}\nAddress: ${widget.customer['address']??'—'}')),
    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.65,children:[
@@ -731,7 +731,7 @@ class _CustomerProfileState extends State<CustomerProfile>{
    ]))),
    const Divider(),const Text('Payment history',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),
    if(payments.isEmpty)const Text('No payments recorded yet.'),
-   ...payments.map((p)=>ListTile(leading:const Icon(Icons.payments,color:Colors.green),title:Text(money(p['amount'] as num)),subtitle:Text('${dateText(p['created'])} · ${p['method']??'Cash'} · ${p['kind']??'Payment'} · Order ${p['order_id']??'Account'}'))),
+   ...payments.map((p)=>ListTile(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>PaymentDetailsPage(payment:p))).then((_)=>_load()),leading:const Icon(Icons.payments,color:Colors.green),title:Text((p['payer_name']??widget.customer['name']).toString(),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18)),subtitle:Text('${dateTimeText(p['created'])} · ${p['method']??'Cash'} · ${p['kind']??'Payment'}'),trailing:Text('RECEIVED\n${money(p['amount'] as num)}',textAlign:TextAlign.end,style:const TextStyle(color:Colors.green,fontWeight:FontWeight.bold)))),
    const Divider(),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[const Text('Customer measurements',style:TextStyle(fontWeight:FontWeight.bold,fontSize:18)),TextButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(customerId:cid))).then((_)=>_load()),icon:const Icon(Icons.add),label:const Text('Add new'))]),
    if(measurements.isEmpty)const Text('No saved measurements for this customer.'),
    ...measurements.map((m)=>MeasurementRecordCard(record:m,customerName:widget.customer['name'].toString(),onEdit:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>MeasurementEditor(recordId:m['id'] as int))).then((_)=>_load()))),
