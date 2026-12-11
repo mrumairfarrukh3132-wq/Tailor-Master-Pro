@@ -54,11 +54,11 @@ class AppDb {
   late Database db;
   Future<void> init() async {
     final root = await getDatabasesPath();
-    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 8,
+    db = await openDatabase(p.join(root, 'tailor_master_pro.db'), version: 9,
       onCreate: (d, v) async {
-        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT)');
-        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,subtotal REAL,discount REAL,discount_note TEXT,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT)');
-        await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL)');
+        await d.execute('CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_code TEXT,name TEXT,phone TEXT,address TEXT,gender TEXT,notes TEXT,reference TEXT,created TEXT,updated TEXT)');
+        await d.execute('CREATE TABLE orders(id INTEGER PRIMARY KEY AUTOINCREMENT,number TEXT,customer_id INTEGER,item TEXT,category TEXT,qty INTEGER,total REAL,subtotal REAL,discount REAL,discount_note TEXT,advance REAL,balance REAL,status TEXT,delivery TEXT,notes TEXT,created TEXT,updated TEXT)');
+        await d.execute('CREATE TABLE stock(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,qty REAL,unit TEXT,min_qty REAL,buy REAL,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE measurements(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,garment TEXT,unit TEXT,data TEXT,created TEXT)');
         await d.execute('CREATE TABLE measurement_fields(id INTEGER PRIMARY KEY AUTOINCREMENT,garment TEXT NOT NULL,name TEXT NOT NULL,position INTEGER DEFAULT 0)');
         await d.execute('CREATE TABLE garment_types(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE)');
@@ -69,10 +69,10 @@ class AppDb {
           final fs=defaultMeasurementFields(name);
           for(var i=0;i<fs.length;i++){await d.insert('measurement_fields',{'garment':name,'name':fs[i],'position':i});}
         }
-        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT)');
-        await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT)');
+        await d.execute('CREATE TABLE payments(id INTEGER PRIMARY KEY AUTOINCREMENT,amount REAL,method TEXT,kind TEXT,created TEXT,customer_id INTEGER,order_id INTEGER,payer_name TEXT,source TEXT,details TEXT,created TEXT,updated TEXT)');
+        await d.execute('CREATE TABLE expenses(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,category TEXT,amount REAL,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE designs(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,category TEXT,details TEXT)');
-        await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL)');
+        await d.execute('CREATE TABLE workers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,role TEXT,rate REAL,created TEXT,updated TEXT)');
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)');
         await d.insert('settings', {'key':'shop','value':'Tailor Master Pro'});
       },
@@ -120,6 +120,11 @@ class AppDb {
           if(!cols.any((c)=>c['name']=='discount_note')) await d.execute("ALTER TABLE orders ADD COLUMN discount_note TEXT NOT NULL DEFAULT ''");
           await d.execute('UPDATE orders SET subtotal=total WHERE subtotal=0');
         }
+        if(oldVersion < 9){
+          for(final spec in <String,List<String>>{'customers':['created','updated'],'orders':['created','updated'],'stock':['created','updated'],'expenses':['updated'],'measurements':['updated'],'payments':['updated'],'designs':['created','updated'],'workers':['created','updated']}.entries){final cols=await d.rawQuery('PRAGMA table_info(${spec.key})');for(final col in spec.value){if(!cols.any((x)=>x['name']==col)){await d.execute('ALTER TABLE ${spec.key} ADD COLUMN $col TEXT');}}}
+          await d.execute('CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,action TEXT,entity TEXT,entity_id INTEGER,actor TEXT,created TEXT,details TEXT)');
+          final now=DateTime.now().toIso8601String();for(final table in ['customers','orders','stock','expenses','measurements','payments','designs','workers']){await d.execute('UPDATE $table SET created=COALESCE(created,?)',[now]);await d.execute('UPDATE $table SET updated=COALESCE(updated,created,?)',[now]);}
+        }
         if(oldVersion < 7){
           final fieldColumns=await d.rawQuery('PRAGMA table_info(measurement_fields)');
           if(!fieldColumns.any((c)=>c['name']=='garment')){
@@ -142,6 +147,7 @@ class AppDb {
     return (r.first['n'] as num).toDouble();
   }
 }
+String dateTimeText(Object? value) { if(value==null)return '—'; final d=DateTime.tryParse(value.toString()); return d==null?value.toString():DateFormat('dd MMM yyyy · hh:mm a').format(d); }
 String dateText(Object? value) {
   if (value == null) return '—';
   final d = DateTime.tryParse(value.toString());
@@ -176,7 +182,7 @@ Future<File> createReceiptImage(Map<String,Object?> order, Map<String,Object?>? 
     '                 RECEIPT / ORDER SLIP',
     '------------------------------------------------',
     'ORDER ID: ${order['number']}',
-    'DATE: ' + DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()),
+    'DATE & TIME: ' + dateTimeText(order['created']),
     'CUSTOMER ID: ${customer?['customer_code'] ?? 'WALK-IN'}',
     'CUSTOMER: ${customer?['name'] ?? 'Walk-in customer'}',
     'PHONE: ${customer?['phone'] ?? '—'}',
@@ -255,7 +261,7 @@ Future<File> createPaymentReceiptImage(Map<String,Object?> payment,Map<String,St
  if((settings['address']??'').trim().isNotEmpty)settings['address']!.trim(),
  if((settings['phone']??'').trim().isNotEmpty)'Phone: '+settings['phone']!.trim(),
  '================================================','                 PAYMENT RECEIPT','------------------------------------------------',
- 'RECEIPT NO: PAY-${payment['id']}','DATE: '+dateText(payment['created']),
+ 'RECEIPT NO: PAY-${payment['id']}','DATE & TIME: '+dateTimeText(payment['created']),
  'RECEIVED FROM: ${payment['payer_name']??'—'}','SOURCE: ${payment['source']??'—'}',
  'CUSTOMER ID: ${payment['customer_id']??'Non-customer'}','ORDER ID: ${payment['order_id']??'—'}',
  'PURPOSE: ${payment['kind']??'—'}','METHOD: ${payment['method']??'—'}','------------------------------------------------',
@@ -427,6 +433,22 @@ class _DashboardState extends State<Dashboard> {
   );
 }
 
+class SearchPage extends StatefulWidget { const SearchPage({super.key}); @override State<SearchPage> createState()=>_SearchPageState(); }
+class _SearchPageState extends State<SearchPage>{
+ final ctl=TextEditingController(); String type='All'; DateTime? day; List<Map<String,Object?>> results=[]; bool loading=true;
+ final labels={'customers':'Customer','orders':'Order / Booking','payments':'Payment','measurements':'Measurement','stock':'Stock','expenses':'Expense'};
+ @override void initState(){super.initState();_run();} @override void dispose(){ctl.dispose();super.dispose();}
+ Future<void> _run() async {setState(()=>loading=true);final db=AppDb.instance.db;final tables=type=='All'?labels.keys.toList():[labels.entries.firstWhere((e)=>e.value==type).key];final out=<Map<String,Object?>>[];
+ for(final t in tables){for(final r in await db.query(t,orderBy:'id DESC')){final q=ctl.text.trim().toLowerCase();final hay=r.values.map((v)=>v?.toString()??'').join(' ').toLowerCase();if(q.isNotEmpty&&!hay.contains(q))continue;final d=DateTime.tryParse((r['created']??'').toString());if(day!=null&&(d==null||d.year!=day!.year||d.month!=day!.month||d.day!=day!.day))continue;out.add({...r,'_table':t,'_label':labels[t]??t});}}
+ out.sort((a,b)=>(b['created']??'').toString().compareTo((a['created']??'').toString()));if(mounted)setState(()=>results=out,loading=false);}
+ String _title(Map<String,Object?> r){final t=r['_table'];if(t=='customers')return (r['name']??'Customer').toString();if(t=='orders')return (r['number']??'Order').toString()+' · '+(r['item']??'').toString();if(t=='payments')return 'Payment · '+money((r['amount'] as num?)??0);if(t=='measurements')return (r['garment']??'Measurement').toString();if(t=='stock')return (r['name']??'Stock').toString();return (r['title']??'Expense').toString();}
+ Future<void> _pick()async{final d=await showDatePicker(context:context,initialDate:day??DateTime.now(),firstDate:DateTime(2018),lastDate:DateTime(2100));if(d!=null){setState(()=>day=d);_run();}}
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Search records'),actions:[PopupMenuButton<String>(icon:const Icon(Icons.filter_list),onSelected:(v){setState(()=>type=v);_run();},itemBuilder:(_)=>['All',...labels.values].map((v)=>PopupMenuItem(value:v,child:Text(v))).toList()),IconButton(icon:const Icon(Icons.calendar_month),onPressed:_pick)]),
+ body:Column(children:[Padding(padding:const EdgeInsets.all(12),child:TextField(controller:ctl,autofocus:true,decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'Search name, phone, bill, payment…',suffixIcon:IconButton(icon:const Icon(Icons.close),onPressed:(){ctl.clear();_run();}),border:OutlineInputBorder(borderRadius:BorderRadius.circular(14))),onChanged:(_)=>_run())),
+ Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:Row(children:[Chip(label:Text(type)),if(day!=null)ActionChip(label:Text(DateFormat('dd MMM yyyy').format(day!)),onPressed:(){setState(()=>day=null);_run();}),const Spacer(),TextButton.icon(onPressed:(){setState((){type='All';day=null;ctl.clear();});_run();},icon:const Icon(Icons.refresh),label:const Text('Clear'))])),
+ Expanded(child:loading?const Center(child:CircularProgressIndicator()):results.isEmpty?empty('No matching records.'):ListView.builder(itemCount:results.length,itemBuilder:(c,i){final r=results[i];return Card(child:ListTile(leading:const Icon(Icons.manage_search),title:Text(_title(r)),subtitle:Text((r['_label']??'').toString()+' · '+dateTimeText(r['created'])),trailing:Text('#'+r['id'].toString())));})),
+ ]));}
+
 class OrdersPage extends StatefulWidget {
   final bool pendingOnly;
   const OrdersPage({super.key,this.pendingOnly=false});
@@ -451,7 +473,7 @@ class _OrdersPageState extends State<OrdersPage> {
         onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OrderDetails(order:r))),
         trailing: Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Share receipt again',icon:const Icon(Icons.share),onPressed:()=>shareOrderReceipt(r)),PopupMenuButton<String>(
           onSelected: (v) async {
-            await AppDb.instance.db.update('orders', {'status':v}, where:'id=?', whereArgs:[r['id']]);
+            await AppDb.instance.db.update('orders', {'status':v,'updated':DateTime.now().toIso8601String()}, where:'id=?', whereArgs:[r['id']]);
             load();
           },
           itemBuilder: (_) => statuses.map((v) => PopupMenuItem(value:v, child:Text(v))).toList(),
@@ -549,8 +571,8 @@ class _OrderFormState extends State<OrderForm> {
     final amount=total;
     if(category.trim().isEmpty||q<1||amount<0||discountValue<0||discountValue>subtotal||a<0||a>amount){await notifyUser(context,'Select garment and check quantity, total and advance.');return;}
     final count=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT COUNT(*) FROM orders'))??0;
-    final newOrderId=await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text});
-    if(a>0)await AppDb.instance.add('payments',{'amount':a,'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':newOrderId,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
+    final newOrderId=await AppDb.instance.add('orders',{'number':'TMP-'+DateTime.now().year.toString()+'-'+(count+1).toString().padLeft(5,'0'),'customer_id':customerId,'item':category,'category':category,'qty':q,'total':amount,'subtotal':subtotal,'discount':discountValue,'discount_note':discountNote.text.trim(),'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'advance':a,'balance':amount-a,'status':status,'delivery':DateFormat('yyyy-MM-dd').format(due),'notes':notes.text,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
+    if(a>0)await AppDb.instance.add('payments',{'amount':a,'updated':DateTime.now().toIso8601String(),'method':'Cash','kind':'Order advance','created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':newOrderId,'payer_name':'Customer order advance','source':'Order','details':'Advance for new order'});
     if(mounted){
       final orderId=Sqflite.firstIntValue(await AppDb.instance.db.rawQuery('SELECT MAX(id) FROM orders'))??count+1;
       final order=(await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId])).first;
@@ -627,7 +649,7 @@ class _CustomerFormState extends State<CustomerForm> {
         final duplicate=await AppDb.instance.db.query('customers',where:'customer_code=?',whereArgs:[customCode]);
         if(duplicate.isNotEmpty){await notifyUser(c,'This Customer ID is already in use.');return;}
       }
-      final id=await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text,'reference':reference.text.trim()});
+      final id=await AppDb.instance.add('customers',{'name':name.text,'phone':phone.text,'address':address.text,'gender':gender,'notes':notes.text,'reference':reference.text.trim(),'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
       final finalCode=customCode.isEmpty?'CUS-'+id.toString().padLeft(5,'0'):customCode;
       await AppDb.instance.db.update('customers',{'customer_code':finalCode},where:'id=?',whereArgs:[id]);
       if(mounted){await notifyUser(c,'Customer saved · ID: '+finalCode);if(mounted)Navigator.pop(c);}
@@ -671,7 +693,7 @@ class _CustomerProfileState extends State<CustomerProfile>{
    if(((o['discount'] as num?)??0)>0)b.writeln('Discount: ${money(o['discount'] as num)} (${o['discount_note']??''})');
   }
   b.writeln('\nPAYMENT HISTORY');
-  for(final p in payments){b.writeln('${dateText(p['created'])}: ${money(p['amount'] as num)} · ${p['method']??'Cash'} · Order ID ${p['order_id']??'Account'}');}
+  for(final p in payments){b.writeln('${dateTimeText(p['created'])}: ${money(p['amount'] as num)} · ${p['method']??'Cash'} · Order ID ${p['order_id']??'Account'}');}
   await Share.share(b.toString(),subject:'Customer account statement');
  }
  @override Widget build(BuildContext c)=>Scaffold(
@@ -726,7 +748,7 @@ class MeasurementRecordCard extends StatelessWidget{
  @override Widget build(BuildContext c){
   Map<String,dynamic> data={};try{data=Map<String,dynamic>.from(jsonDecode((record['data']??'{}').toString()) as Map);}catch(_){}
   final preview=data.entries.where((e)=>e.value.toString().trim().isNotEmpty).take(4).map((e)=>e.key+': '+e.value.toString()).join(' · ');
-  return Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.straighten)),title:Text(customerName+' · '+(record['garment']??'Garment').toString()),subtitle:Text(dateText(record['created'])+' · '+(record['unit']??'Inches').toString()+'\n'+preview,maxLines:3,overflow:TextOverflow.ellipsis),isThreeLine:true,trailing:IconButton(tooltip:'Edit measurement',onPressed:onEdit,icon:const Icon(Icons.edit_outlined)),onTap:onEdit));
+  return Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.straighten)),title:Text(customerName+' · '+(record['garment']??'Garment').toString()),subtitle:Text(dateTimeText(record['created'])+' · '+(record['unit']??'Inches').toString()+'\n'+preview,maxLines:3,overflow:TextOverflow.ellipsis),isThreeLine:true,trailing:IconButton(tooltip:'Edit measurement',onPressed:onEdit,icon:const Icon(Icons.edit_outlined)),onTap:onEdit));
  }
 }
 class MeasurementEditor extends StatefulWidget{
@@ -751,8 +773,8 @@ class _MeasurementEditorState extends State<MeasurementEditor>{
   for(final x in values.values){x.dispose();}values.clear();
   fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');
   if(fields.isEmpty&&garment.isNotEmpty){final defs=defaultMeasurementFields(garment);for(var i=0;i<defs.length;i++){await AppDb.instance.add('measurement_fields',{'garment':garment,'name':defs[i],'position':i});}fields=await AppDb.instance.db.query('measurement_fields',where:'garment=?',whereArgs:[garment],orderBy:'position ASC,id ASC');}
-  for(final f in fields){final n=f['name'].toString();values[n]=TextEditingController(text:saved?[n]?.toString()??'':'');}
-  notes.text=saved?['Notes']?.toString()??'':'';if(mounted)setState((){});
+  for(final f in fields){final n=f['name'].toString();values[n]=TextEditingController(text:saved == null ? '' : (saved[n]?.toString() ?? ''):'');}
+  notes.text=saved == null ? '' : (saved['Notes']?.toString() ?? '');if(mounted)setState((){});
  }
  Future<void> _save()async{
   if(customerId==null){await notifyUser(context,'Please select a customer.');return;}
@@ -876,7 +898,7 @@ class _StockFormState extends State<StockForm>{
     field('Quantity',qty),field('Unit',unit),field('Low stock level',min),
     FilledButton(onPressed:()async{
       if(name.text.trim().isEmpty)return;
-      await AppDb.instance.add('stock',{'name':name.text,'category':category,'qty':double.tryParse(qty.text)??0,'unit':unit.text,'min_qty':double.tryParse(min.text)??0});
+      await AppDb.instance.add('stock',{'name':name.text,'category':category,'qty':double.tryParse(qty.text)??0,'unit':unit.text,'min_qty':double.tryParse(min.text)??0,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
       if(mounted)Navigator.pop(c);
     },child:const Text('Save stock')),
   ]));
@@ -931,9 +953,9 @@ class _GenericFormState extends State<GenericForm>{
     FilledButton(onPressed:()async{
       if(name.text.trim().isEmpty)return;
       if(widget.table=='designs'){
-        await AppDb.instance.add('designs',{'name':name.text,'category':category.text,'details':details.text});
+        await AppDb.instance.add('designs',{'name':name.text,'category':category.text,'details':details.text,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
       }else{
-        await AppDb.instance.add('workers',{'name':name.text,'role':category.text,'rate':0});
+        await AppDb.instance.add('workers',{'name':name.text,'role':category.text,'rate':0,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});
       }
       if(mounted)Navigator.pop(c);
     },child:const Text('Save')),
@@ -990,11 +1012,11 @@ class _MoneyFormState extends State<MoneyForm>{
  if(payerType=='Customer'&&customerId==null){await notifyUser(c,'Please select the customer.');return;}
  if(payerType=='Customer'&&linkedOrders.isNotEmpty&&orderId==null){await notifyUser(c,'Select the order this payment belongs to.');return;}
  if(payerType=='Other'&&(payer.text.trim().isEmpty||source.text.trim().isEmpty)){await notifyUser(c,'Enter payer name and payment source.');return;}
- final id=await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':orderId,'payer_name':payer.text.trim(),'source':payerType=='Customer'?'Customer':source.text.trim(),'details':details.text.trim()});
- if(orderId!=null){final rows=await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId]);if(rows.isNotEmpty){final o=rows.first;final adv=(o['advance'] as num).toDouble()+value;final bal=((o['total'] as num).toDouble()-adv).clamp(0,double.infinity).toDouble();await AppDb.instance.db.update('orders',{'advance':adv,'balance':bal},where:'id=?',whereArgs:[orderId]);}}
+ final id=await AppDb.instance.add('payments',{'amount':value,'method':method,'kind':category,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String(),'customer_id':customerId,'order_id':orderId,'payer_name':payer.text.trim(),'source':payerType=='Customer'?'Customer':source.text.trim(),'details':details.text.trim()});
+ if(orderId!=null){final rows=await AppDb.instance.db.query('orders',where:'id=?',whereArgs:[orderId]);if(rows.isNotEmpty){final o=rows.first;final adv=(o['advance'] as num).toDouble()+value;final bal=((o['total'] as num).toDouble()-adv).clamp(0,double.infinity).toDouble();await AppDb.instance.db.update('orders',{'advance':adv,'balance':bal,'updated':DateTime.now().toIso8601String()},where:'id=?',whereArgs:[orderId]);}}
  final payment=(await AppDb.instance.db.query('payments',where:'id=?',whereArgs:[id])).first;final receipt=await createPaymentReceiptImage(payment,await readSettings());
  if(mounted)await showDialog<void>(context:c,builder:(dc)=>AlertDialog(title:const Text('Payment recorded'),content:Column(mainAxisSize:MainAxisSize.min,children:[const Text('Payment receipt with shop logo has been saved on this phone. You can share it now or share it again from Payment History.'),const SizedBox(height:10),ConstrainedBox(constraints:const BoxConstraints(maxHeight:250),child:Image.file(receipt))]),actions:[TextButton(onPressed:()async{await Share.shareXFiles([XFile(receipt.path)],text:'Payment receipt PAY-$id');},child:const Text('Share receipt')),TextButton(onPressed:()=>notifyUser(dc,'Receipt is saved on this phone.'),child:const Text('Saved receipt')),FilledButton(onPressed:()=>Navigator.pop(dc),child:const Text('Done'))]));
- }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String()});}
+ }else{if(title.text.trim().isEmpty){await notifyUser(c,'Enter expense title.');return;}await AppDb.instance.add('expenses',{'title':title.text,'category':category,'amount':value,'created':DateTime.now().toIso8601String(),'updated':DateTime.now().toIso8601String()});}
  if(mounted)Navigator.pop(c);
  },child:const Text('Save')),
  ]));
